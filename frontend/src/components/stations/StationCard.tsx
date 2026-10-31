@@ -1,0 +1,35 @@
+import { MapPin, PlugZap } from "lucide-react"
+import type { Station } from "@/types/station"
+
+export default function StationCard({ station }: { station: Station }) {
+  const address = [station.address, station.city, station.country].filter(Boolean).join(", ")
+  return (
+    <article aria-labelledby={`station-${station.id}`} className="flex min-w-0 flex-col rounded-2xl border border-white/10 bg-slate-900/60 p-5 [overflow-wrap:anywhere] sm:p-6">
+      <div className="flex items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-teal-400/10 text-teal-300"><MapPin aria-hidden="true" className="size-5" /></span>
+        <div className="min-w-0">
+          <h3 id={`station-${station.id}`} className="text-lg font-semibold">{station.name || `Station #${station.id}`}</h3>
+          <p className="mt-1 text-sm leading-relaxed text-slate-400">{address || "Address not provided"}</p>
+        </div>
+      </div>
+      <dl className="mt-6 grid grid-cols-2 gap-x-4 gap-y-5 text-sm">
+        <div><dt className="text-slate-400">Operator</dt><dd className="mt-1 text-slate-200">{station.operator_name || "Not provided"}</dd></div>
+        <div><dt className="text-slate-400">From search center</dt><dd className="mt-1 text-slate-200">{station.distance_km != null ? `${station.distance_km.toLocaleString(undefined, { maximumFractionDigits: 2 })} km` : "Not provided"}</dd></div>
+        <div><dt className="text-slate-400">Charging points</dt><dd className="mt-1 text-slate-200">{station.number_of_charging_points ?? "Not provided"}</dd></div>
+        <div><dt className="text-slate-400">Provider-reported status</dt><dd className="mt-1 text-slate-200">{station.provider_status || "Not provided"}</dd></div>
+      </dl>
+      <div className="mt-6 border-t border-white/10 pt-5">
+        <h4 className="flex items-center gap-2 text-sm font-medium"><PlugZap aria-hidden="true" className="size-4 text-teal-300" />Connectors</h4>
+        {station.connectors?.length ? (
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {station.connectors.map((connector, index) => <li key={index} className="rounded-lg border border-slate-700 px-3 py-2 text-xs leading-relaxed text-slate-300">{connector.type || "Type not provided"} · {connector.power_kw != null ? `${connector.power_kw} kW` : "Power not provided"}</li>)}
+          </ul>
+        ) : <p className="mt-3 text-sm text-slate-400">Connector details not provided</p>}
+      </div>
+      <div className="mt-auto pt-6 text-xs leading-relaxed text-slate-400">
+        <p>Source: {station.data_source}{station.data_provider ? ` · ${station.data_provider}` : ""}</p>
+        {station.data_provider_license && <details className="mt-2"><summary className="cursor-pointer rounded text-slate-300 focus-visible:outline-2 focus-visible:outline-teal-300">Data license</summary><p className="mt-2 whitespace-pre-wrap">{station.data_provider_license}</p></details>}
+      </div>
+    </article>
+  )
+}

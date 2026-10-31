@@ -1,0 +1,19 @@
+# Render with: envsubst '${BACKEND_UPSTREAM}' < nginx.conf.template > default.conf
+# BACKEND_UPSTREAM is a server-side URL, e.g. http://backend:8000 (no trailing slash).
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    location /api/ {
+        proxy_pass ${BACKEND_UPSTREAM};
+        proxy_set_header Host $proxy_host;
+        proxy_ssl_server_name on;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
