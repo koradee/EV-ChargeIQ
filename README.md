@@ -18,7 +18,8 @@ A full-stack EV charging management and analytics platform.
 ## Project Status
 Responsive frontend navigation and shared application layout are implemented.
 The backend supports Open Charge Map station discovery at `GET /api/stations`.
-The station explorer supports coordinate searches, station cards, and request
-states. The charging planner remains a placeholder.
+The station explorer supports coordinate searches, station cards, synchronized
+MapLibre markers/popups, and mobile List / Map views. A configured basemap style
+is required to display map tiles. The charging planner remains a placeholder.
 See [backend setup, API contract, and tests](backend/README.md) and
 [frontend setup, tests, and production API routing](frontend/README.md).

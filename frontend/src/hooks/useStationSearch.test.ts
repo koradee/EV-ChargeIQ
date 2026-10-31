@@ -19,5 +19,6 @@ it("aborts superseded searches and ignores late responses", async () => {
   expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true)
   await act(async () => { second(jsonResponse({ count: 0, stations: [] })) })
   await act(async () => { first(jsonResponse(stationResponse)) })
-  expect(result.current.state).toMatchObject({ status: "success", query: { latitude: 19 }, result: { count: 0 } })
+  expect(result.current.state).toMatchObject({ status: "success", query: { latitude: 19 } })
+  expect(result.current.data).toMatchObject({ query: { latitude: 19 }, result: { count: 0 } })
 })

@@ -1,10 +1,12 @@
 import { MapPin, PlugZap } from "lucide-react"
 import type { Station } from "@/types/station"
+import { Button } from "@/components/ui/button"
+import { hasMapCoordinates } from "./mapGeometry"
 
-export default function StationCard({ station }: { station: Station }) {
+export default function StationCard({ station, selected = false, onSelect }: { station: Station; selected?: boolean; onSelect?: () => void }) {
   const address = [station.address, station.city, station.country].filter(Boolean).join(", ")
   return (
-    <article aria-labelledby={`station-${station.id}`} className="flex min-w-0 flex-col rounded-2xl border border-white/10 bg-slate-900/60 p-5 [overflow-wrap:anywhere] sm:p-6">
+    <article aria-labelledby={`station-${station.id}`} aria-current={selected ? "true" : undefined} className={`flex min-w-0 flex-col rounded-2xl border bg-slate-900/60 p-5 [overflow-wrap:anywhere] sm:p-6 ${selected ? "border-teal-300 ring-1 ring-teal-300" : "border-white/10"}`}>
       <div className="flex items-start gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-teal-400/10 text-teal-300"><MapPin aria-hidden="true" className="size-5" /></span>
         <div className="min-w-0">
@@ -27,6 +29,7 @@ export default function StationCard({ station }: { station: Station }) {
         ) : <p className="mt-3 text-sm text-slate-400">Connector details not provided</p>}
       </div>
       <div className="mt-auto pt-6 text-xs leading-relaxed text-slate-400">
+        {onSelect && (hasMapCoordinates(station) ? <Button type="button" onClick={onSelect} aria-pressed={selected} aria-label={`Show ${station.name || `Station #${station.id}`} on map`} className="mb-4 min-h-11 bg-teal-300 px-4 text-slate-950 hover:bg-teal-200">{selected ? "Selected on map" : "Show on map"}</Button> : <p className="mb-4">Map location not available</p>)}
         <p>Source: {station.data_source}{station.data_provider ? ` · ${station.data_provider}` : ""}</p>
         {station.data_provider_license && <details className="mt-2"><summary className="cursor-pointer rounded text-slate-300 focus-visible:outline-2 focus-visible:outline-teal-300">Data license</summary><p className="mt-2 whitespace-pre-wrap">{station.data_provider_license}</p></details>}
       </div>

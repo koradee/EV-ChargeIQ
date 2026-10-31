@@ -5,11 +5,13 @@ import type { StationSearch, StationSearchResponse } from "@/types/station"
 type SearchState =
   | { status: "idle" }
   | { status: "loading"; query: StationSearch }
-  | { status: "success"; query: StationSearch; result: StationSearchResponse }
+  | { status: "success"; query: StationSearch }
   | { status: "error"; query: StationSearch; message: string }
 
 export function useStationSearch() {
   const [state, setState] = useState<SearchState>({ status: "idle" })
+  // Retain the last completed response so the map survives intervening requests.
+  const [data, setData] = useState<{ query: StationSearch; result: StationSearchResponse } | null>(null)
   const active = useRef<{ controller: AbortController; key: string } | null>(null)
 
   useEffect(() => () => { active.current?.controller.abort() }, [])
@@ -23,7 +25,10 @@ export function useStationSearch() {
     setState({ status: "loading", query })
     try {
       const result = await searchStations(query, controller.signal)
-      if (!controller.signal.aborted) setState({ status: "success", query, result })
+      if (!controller.signal.aborted) {
+        setData({ query, result })
+        setState({ status: "success", query })
+      }
     } catch (error) {
       if (!controller.signal.aborted) {
         setState({ status: "error", query, message: error instanceof Error ? error.message : "Station search failed. Please try again." })
@@ -39,5 +44,5 @@ export function useStationSearch() {
     setState({ status: "idle" })
   }
 
-  return { state, search, cancel }
+  return { state, data, search, cancel }
 }

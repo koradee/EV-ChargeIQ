@@ -1,0 +1,48 @@
+.station-map .station-map-marker {
+  width: 44px;
+  height: 44px;
+  border: 2px solid #08111f;
+  border-radius: 50%;
+  background: #5eead4;
+  color: #08111f;
+  font: 600 14px 'Geist Variable', sans-serif;
+  cursor: pointer;
+  box-shadow: 0 2px 8px #0008;
+}
+
+.station-map .station-map-marker[aria-pressed="true"] {
+  background: #fff;
+  outline: 4px solid #14b8a6;
+  z-index: 2;
+}
+
+.station-map .station-search-center {
+  width: 18px;
+  height: 18px;
+  background: #60a5fa;
+  border: 3px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px #60a5fa55;
+}
+
+.station-map .maplibregl-popup-content {
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 16px;
+  max-height: 300px;
+  overflow-y: auto;
+  font-family: 'Geist Variable', sans-serif;
+}
+
+.station-map .maplibregl-ctrl-group button {
+  width: 44px;
+  height: 44px;
+}
+
+.station-map .maplibregl-ctrl-attrib {
+  max-width: calc(100% - 16px);
+  color: #111;
+  background: #ffffffed;
+}

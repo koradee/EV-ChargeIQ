@@ -46,7 +46,79 @@ contract, CORS, or authentication changes are needed for the same-origin proxy.
   counts, distance, provider status, source, and expandable license text. Missing
   details are labeled as not provided. No stations are invented as a fallback.
 - Provider-reported status does not establish real-time charger availability.
-  There is no live occupancy, guaranteed pricing, waiting-time estimate, or map.
+  There is no live occupancy, guaranteed pricing, or waiting-time estimate.
+
+## Interactive station map (Phase 4C)
+
+MapLibre GL JS is the only new runtime dependency. It and its CSS load in a
+separate chunk after the first completed station search, not on unrelated pages.
+The map uses the same completed response as the cards; panning and zooming never
+request station data. The current UI limit of 20 also bounds station marker count.
+The last completed response is retained, hidden during subsequent requests, so
+the same map instance survives searches, errors, retries, and cancellation.
+
+Desktop shows cards and map side by side. Mobile has List / Map buttons. Select
+**Show on map** on a card or select a numbered marker to highlight both, center
+the map, and open details. Marker buttons and card buttons support the keyboard;
+closing details clears the shared selection. The map resizes when revealed and
+when its container changes size. Search fitting includes the center, the radius
+bounds, and returned station coordinates, with padding and zoom limits. The blue
+dot is the supplied search center, never a detected user location.
+
+Stations with missing/invalid coordinates remain in the list and have no marker.
+The Mercator map supports latitudes up to approximately +/-85.051129 degrees;
+polar station positions are omitted from the map, and polar search centers are
+clamped to its edge with a visible explanation. Antimeridian fitting keeps nearby
+stations together. API distance is from the search center, not driving distance
+or travel time. Map errors leave cards and search controls usable.
+
+### Basemap setup: MapTiler Cloud
+
+No demo tiles, borrowed keys, or default public tile service are used. Until a
+style URL is configured, Map view explains that the basemap is unavailable and
+the station list still works. **Production basemap setup remains required.**
+
+1. Create a MapTiler Cloud account and select a plan suitable for your deployment.
+   Its current free plan covers noncommercial use and commercial research and
+   development, not a production commercial service. Review the current account
+   quotas and overage rates before deploying. With MapLibre, tile requests count
+   against the provider's third-party-library usage limits; panning can request
+   additional tiles. There is no promise of unlimited/free production usage.
+2. Create a dedicated **browser/public map key**, restricted to your development
+   and production HTTP origins. Never use an administrative/secret token or the
+   backend Open Charge Map key here. All `VITE_` values are visible in browser
+   assets and requests.
+3. Choose an authorized MapTiler style (including a dark custom style if desired)
+   and copy its MapLibre style URL into untracked `frontend/.env.local`:
+
+   ```dotenv
+   VITE_MAP_STYLE_URL=https://api.maptiler.com/maps/streets-v4/style.json?key=YOUR_PUBLIC_MAP_KEY
+   ```
+
+   This is a documented style endpoint with a placeholder, not a working key.
+   Restart Vite after changing it. In production set `VITE_MAP_STYLE_URL` during
+   `npm run build` and rebuild when it changes. Do not commit `.env.local` or keys.
+4. Keep MapLibre's expanded source attribution visible. For MapTiler styles the
+   UI also displays its linked logo, including on free accounts. MapTiler and
+   OpenStreetMap text credits come from the style sources. Open Charge Map
+   station attribution is displayed separately in cards, popups, and map caption.
+5. Check your deployed site's CSP and network permissions: style, tile, glyph,
+   sprite, and logo URLs must be permitted, and MapLibre's default worker needs
+   `worker-src blob:` (or an explicitly configured CSP-compatible worker build).
+   Validate WebGL support, allowed origins, quota, and attribution in a real
+   browser. No production basemap or tile connectivity was verified in this phase.
+
+A different authorized MapLibre style can be supplied through the same variable,
+but its licensing, attribution, browser-safe authentication, and hosting/CORS
+requirements must be checked for that provider. Source attribution is retained;
+the extra MapTiler logo is automatically used for `api.maptiler.com` style URLs.
+
+Provider references reviewed October 31, 2026:
+[MapLibre integration](https://docs.maptiler.com/maplibre/),
+[API keys and origin restrictions](https://docs.maptiler.com/guides/developer/credentials/api-key/),
+[attribution](https://docs.maptiler.com/guides/map-design/attribution/add-attribution/),
+[terms](https://www.maptiler.com/terms/cloud/),
+[current plans and usage limits](https://www.maptiler.com/cloud/pricing/).
 
 ## Production API routing
 
@@ -99,9 +171,17 @@ submission, validation, loading, empty results, retry, cancellation, and stale
 response protection. All HTTP requests in these tests are mocked; they do not
 contact FastAPI or Open Charge Map and do not prove live connectivity.
 
-Desktop/mobile visual browser verification remains outstanding. jsdom tests check
-DOM behavior and accessibility attributes, not real layout or overflow. Production
-proxy configuration must also be verified in the chosen hosting environment.
+Map tests mock MapLibre and cover valid/invalid coordinates, empty results,
+card/marker synchronization, mobile view switching, resizing, map reuse, load
+failures, and cleanup. Existing station search tests remain in the suite. No
+automated test fetches real station data or basemap tiles.
+
+Desktop/mobile visual and real map-interaction browser verification remains
+outstanding. jsdom tests check DOM behavior and accessibility attributes, not
+WebGL, rendered tiles, layout, or overflow. Production proxy and basemap
+configuration must also be verified in the chosen hosting environment. Vite
+reports a large map chunk: MapLibre is deliberately lazy-loaded; the warning is
+not suppressed.
 
 References: [Vite server proxy](https://vite.dev/config/server-options#server-proxy)
 and [Vitest](https://vitest.dev/guide/).
