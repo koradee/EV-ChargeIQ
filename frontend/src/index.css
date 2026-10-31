@@ -4,7 +4,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  font-family: Inter, system-ui, sans-serif;
+  font-family: 'Geist Variable', system-ui, sans-serif;
   color-scheme: dark;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
@@ -46,6 +46,12 @@ body {
   min-height: 100vh;
   background: #08111f;
   color: #f8fafc;
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid #5eead4;
+  outline-offset: 4px;
 }
 
 @theme inline {
