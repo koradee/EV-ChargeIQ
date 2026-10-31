@@ -16,4 +16,7 @@ A full-stack EV charging management and analytics platform.
 - Machine Learning: Scikit-learn
 
 ## Project Status
-Initial development setup.
+Responsive frontend navigation and shared application layout are implemented.
+The backend supports Open Charge Map station discovery at `GET /api/stations`.
+See [backend setup, API contract, and tests](backend/README.md). The station explorer
+UI and charging planner remain placeholders.
