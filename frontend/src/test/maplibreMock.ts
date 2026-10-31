@@ -5,8 +5,10 @@ export const markers: MockMarker[] = []
 export const popups: MockPopup[] = []
 export const observers: MockResizeObserver[] = []
 export const behavior = { failConstructor: false }
+export const setWorkerUrl = vi.fn<(url: string) => void>()
 
 export class MockMap {
+  workerUrlAtCreation = setWorkerUrl.mock.lastCall?.[0]
   container: HTMLElement
   handlers = new globalThis.Map<string, Set<() => void>>()
   addControl = vi.fn()
@@ -67,6 +69,7 @@ export function resetMapMocks() {
 }
 
 export const maplibreMock = {
+  setWorkerUrl,
   Map: MockMap,
   Marker: MockMarker,
   Popup: MockPopup,

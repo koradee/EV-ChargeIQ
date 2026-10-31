@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { behavior, maps, markers, observers, popups, resetMapMocks } from "@/test/maplibreMock"
+import { behavior, maps, markers, observers, popups, resetMapMocks, setWorkerUrl } from "@/test/maplibreMock"
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import { stationResponse } from "@/test/stationFixture"
 import StationMap, { type StationMapProps } from "./StationMap"
 import { searchBounds } from "./mapGeometry"
@@ -17,6 +18,13 @@ const props: StationMapProps = {
 
 beforeEach(resetMapMocks)
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers() })
+
+it("configures Vite's worker URL before constructing the map", () => {
+  render(<StationMap {...props} />)
+  expect(setWorkerUrl).toHaveBeenCalledWith(workerUrl)
+  expect(maps[0].workerUrlAtCreation).toBe(workerUrl)
+  expect(workerUrl).toContain("maplibre-gl-worker")
+})
 
 it("adds one station marker per valid coordinate and a distinct search-center marker", () => {
   const station = stationResponse.stations[0]

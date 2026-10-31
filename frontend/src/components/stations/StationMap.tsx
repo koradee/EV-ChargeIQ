@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Map, Marker, NavigationControl, Popup } from "maplibre-gl"
+import { Map, Marker, NavigationControl, Popup, setWorkerUrl } from "maplibre-gl"
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import "maplibre-gl/dist/maplibre-gl.css"
 import "./stationMap.css"
 import type { Station, StationSearch } from "@/types/station"
@@ -53,6 +54,9 @@ export default function StationMap({ stations, query, selectedId, onSelect, visi
       if (!disposed && !failed) setPhase("ready")
     }
     try {
+      // MapLibre 6's runtime sibling lookup cannot follow Vite's relocated bundle.
+      // Let Vite serve/bundle the worker and configure it before creating a map.
+      setWorkerUrl(workerUrl)
       map = new Map({
         container: container.current,
         style: styleUrl,

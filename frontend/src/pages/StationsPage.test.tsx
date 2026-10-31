@@ -1,15 +1,19 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import StationsPage from "./StationsPage"
 import { jsonResponse, stationResponse } from "@/test/stationFixture"
 
 const fetchMock = vi.fn<typeof fetch>()
 
 beforeEach(() => {
+  // Search-only tests must not initialize WebGL from a developer's local style URL.
+  vi.stubEnv("VITE_MAP_STYLE_URL", "")
   fetchMock.mockReset()
   vi.stubGlobal("fetch", fetchMock)
 })
+
+afterEach(() => { vi.unstubAllEnvs() })
 
 function submit() {
   fireEvent.submit(screen.getByRole("form", { name: "Station search" }))

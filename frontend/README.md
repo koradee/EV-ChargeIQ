@@ -103,10 +103,23 @@ the station list still works. **Production basemap setup remains required.**
    OpenStreetMap text credits come from the style sources. Open Charge Map
    station attribution is displayed separately in cards, popups, and map caption.
 5. Check your deployed site's CSP and network permissions: style, tile, glyph,
-   sprite, and logo URLs must be permitted, and MapLibre's default worker needs
-   `worker-src blob:` (or an explicitly configured CSP-compatible worker build).
+   sprite, and logo URLs must be permitted. The MapLibre worker is explicitly
+   imported with Vite's `?worker&url` and registered through `setWorkerUrl()` before
+   map creation. Vite serves it from the local frontend origin in development and
+   emits a hashed worker asset in production. Serve that asset as JavaScript from
+   the same frontend origin and allow `worker-src 'self'` in your CSP; do not route
+   worker asset requests to the SPA HTML fallback or an unrelated CDN origin.
    Validate WebGL support, allowed origins, quota, and attribution in a real
    browser. No production basemap or tile connectivity was verified in this phase.
+
+MapLibre 6.16.0's default worker lookup resolves `maplibre-gl-worker.mjs` relative
+to its runtime module URL. Vite's dependency optimization and production chunking
+relocate that module, so the default lookup points to a file that was not emitted
+beside it. This causes `Worker failed to load` even when style and sprite requests
+succeed. The explicit worker import fixes the asset graph without changing the
+MapTiler style, API key, worker pool, or map interactions. No manual worker copy or
+Vite proxy exception is required. See the
+[official MapLibre Vite setup](https://maplibre.org/maplibre-gl-js/docs/).
 
 A different authorized MapLibre style can be supplied through the same variable,
 but its licensing, attribution, browser-safe authentication, and hosting/CORS
