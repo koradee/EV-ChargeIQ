@@ -152,3 +152,186 @@ part of this implementation.
 References reviewed for this integration:
 [Open Charge Map API documentation](https://www.openchargemap.org/develop/api),
 [official OpenAPI schema](https://github.com/openchargemap/ocm-docs/blob/master/Model/schema/ocm-openapi-spec.yaml).
+
+## PostgreSQL charging sessions (Phase 6A)
+
+This is a **development-only, single-user API**, not private per-user history.
+There is no authentication, ownership, or authorization model. Anyone with local
+access to an enabled API can read and delete all its records. Never publicly
+expose it, put it behind a public tunnel/proxy, or enable it in production.
+
+### Windows PostgreSQL setup (no Docker)
+
+Install a supported PostgreSQL release (16 or newer recommended) using the
+[Windows installer linked by PostgreSQL](https://www.postgresql.org/download/windows/).
+Include the server and command-line tools; start its Windows service. Use SQL
+Shell (psql), pgAdmin, or the installed `bin/psql.exe` if it is not on PATH.
+Connect locally as the database administrator, then create a dedicated login and
+application database:
+
+```sql
+CREATE ROLE ev_chargeiq LOGIN;
+\password ev_chargeiq
+CREATE DATABASE ev_chargeiq OWNER ev_chargeiq;
+CREATE DATABASE ev_chargeiq_test OWNER ev_chargeiq;
+```
+
+The password command prompts securely; do not put real passwords in committed
+scripts. `ev_chargeiq_test` is a separate disposable integration-test database.
+The application login should not be a PostgreSQL superuser. Keep PostgreSQL bound
+to local interfaces for this setup.
+
+From the repository root install dependencies with
+`.venv/Scripts/python.exe -m pip install -r backend/requirements.txt`.
+SQLAlchemy 2.x, Alembic, and psycopg 3 (binary distribution for Windows) are pinned
+along with their newly required dependencies. No frontend dependencies changed.
+
+Set these values in untracked `backend/.env`:
+
+```dotenv
+DATABASE_URL=postgresql+psycopg://ev_chargeiq:REPLACE_PASSWORD@127.0.0.1:5432/ev_chargeiq
+APP_ENV=development
+ENABLE_DEV_SESSION_API=true
+```
+
+Replace the password locally; URL-encode reserved characters in credentials.
+`postgresql://` is also accepted and uses the psycopg 3 driver. Other database
+engines are rejected. Restart the backend after changing database configuration.
+The database URL is only needed for session endpoints and online migrations;
+`/health` and `/api/stations` remain independent.
+
+### Migrations and startup
+
+Run from `backend/`:
+
+```powershell
+../.venv/Scripts/python.exe -m alembic upgrade head
+../.venv/Scripts/python.exe -m alembic current
+../.venv/Scripts/python.exe -m alembic check
+../.venv/Scripts/python.exe -m uvicorn app.main:app --env-file .env --host 127.0.0.1 --port 8000 --reload
+```
+
+Alembic loads `backend/.env` without replacing existing process environment values.
+Application imports do not load `.env` or connect to the database. There is no
+`create_all()` or migration execution at import/startup. The initial migration
+`0001_charging_sessions` creates the table, checks, and ordering index. A local
+rollback is `alembic downgrade base` via the same Python command; **it deletes the
+session table and its data**. Back up real development data before downgrading.
+
+SQL generation requires no database or credentials:
+
+```powershell
+../.venv/Scripts/python.exe -m alembic upgrade head --sql
+```
+
+### Access guard
+
+All session routes return 403 unless `APP_ENV` is exactly `development` and
+`ENABLE_DEV_SESSION_API` is exactly `true`. Missing settings fail closed. Even with
+those values, the client address must be IPv4/IPv6 loopback, the request hostname
+must be `localhost`, `127.0.0.1`, or `::1`, and a supplied Origin must also be local.
+Production/staging settings cannot enable the API by setting the flag alone.
+Denied requests do not open a database session. The gate is not authentication;
+it must not be bypassed by a reverse proxy that rewrites public traffic as local.
+Do not expose these routes through the frontend's production `/api` proxy.
+No client-supplied `user_id` is accepted. Unknown request fields are rejected.
+
+### Model and limits
+
+| Field | Storage and validation |
+| --- | --- |
+| `id` | Server-generated UUID, immutable |
+| `station_name` | Required nonblank string, up to 200 characters; not silently trimmed |
+| `external_station_id` | Optional Open Charge Map ID, integer 1 to 2,147,483,647; not looked up |
+| `charged_at` | Required ISO 8601 datetime with an explicit timezone offset; stored as TIMESTAMPTZ |
+| `energy_kwh` | Positive NUMERIC(12,3), maximum 999,999,999.999 kWh delivered to the battery |
+| `duration_minutes` | Integer 1 to 2,147,483,647 minutes |
+| `total_cost_inr` | Nonnegative NUMERIC(12,2), maximum INR 9,999,999,999.99 |
+| `notes` | Optional string, up to 2,000 characters |
+| `created_at`, `updated_at` | Server-generated timezone-aware timestamps |
+
+Energy and cost are accepted as decimal **strings** (recommended) or exact JSON
+integers. Fractional JSON numeric literals are rejected to avoid precision loss
+in JSON float decoding. Responses serialize decimals as strings. Excess fractional
+precision and non-finite values are rejected, not rounded. There are no binary
+floating-point database columns. Timestamps are serialized in UTC with `Z`;
+PostgreSQL preserves the instant, not the original named timezone or offset.
+There is no update endpoint; the initial `updated_at` equals `created_at`.
+
+Database checks back up positive/nonnegative values, finite numerics/timestamps,
+nonblank names, optional positive external IDs, and timestamp ordering. Column
+types enforce length and numeric bounds. Direct SQL writes must also respect
+precision: PostgreSQL NUMERIC typmods can round excess scale, while the API
+explicitly rejects it before insertion.
+
+### REST API
+
+| Request | Result |
+| --- | --- |
+| `POST /api/sessions` | 201 and the recorded session |
+| `GET /api/sessions?limit=20&offset=0` | 200 with `sessions`, `count`, `limit`, `offset` |
+| `GET /api/sessions/{uuid}` | 200 or 404 |
+| `DELETE /api/sessions/{uuid}` | 204 with no body, or 404 |
+
+`limit` defaults to 20 and accepts 1-100. `offset` defaults to 0 and accepts
+0-100,000. Results sort by charging datetime descending, then creation timestamp
+descending, then UUID descending. This gives deterministic ties; concurrent
+inserts/deletes can still shift offset pages. `count` is the number on this page,
+not the total database count. Empty results return `sessions: []` and `count: 0`.
+Malformed UUIDs, invalid pagination, and invalid bodies return 422. Unconfigured
+or failing storage returns sanitized 503 messages, never SQL or connection details.
+Create/delete run in transactions; failures roll back and request sessions close.
+Database sessions are dependency-injected; pooled connections are reused with
+pre-ping, a five-second connection timeout, and SQL parameter hiding.
+
+Example in PowerShell (manually supplied example data):
+
+```powershell
+$sessionBody = @{
+  station_name = 'Station entered by me'
+  external_station_id = $null
+  charged_at = '2026-11-01T10:30:00+05:30'
+  energy_kwh = '36.125'
+  duration_minutes = 80
+  total_cost_inr = '480.25'
+  notes = 'Manually recorded from my receipt'
+} | ConvertTo-Json
+$recordedSession = Invoke-RestMethod 'http://127.0.0.1:8000/api/sessions' -Method Post -ContentType 'application/json' -Body $sessionBody
+Invoke-RestMethod 'http://127.0.0.1:8000/api/sessions?limit=20&offset=0'
+Invoke-RestMethod "http://127.0.0.1:8000/api/sessions/$($recordedSession.id)"
+# Deletes the session just created:
+Invoke-RestMethod "http://127.0.0.1:8000/api/sessions/$($recordedSession.id)" -Method Delete
+```
+
+These are manual records, not verified charger transactions or station
+availability. No station details or user identities are inferred.
+
+### Session tests and verification status
+
+From `backend/`:
+
+```powershell
+../.venv/Scripts/python.exe -m pytest -q -m 'not postgres'
+# Set TEST_DATABASE_URL in this terminal to your dedicated ev_chargeiq_test URL.
+../.venv/Scripts/python.exe -m pytest -q -m postgres
+../.venv/Scripts/python.exe -m pytest -q -rs
+../.venv/Scripts/python.exe -m compileall -q app migrations tests
+../.venv/Scripts/python.exe -c "from app.main import app; assert '/api/sessions' in app.openapi()['paths']"
+```
+
+Tests do not automatically load `backend/.env`. Unit tests use mocked sessions,
+not SQLite. Offline migration tests generate PostgreSQL upgrade/downgrade SQL.
+Integration tests require an explicit `TEST_DATABASE_URL` whose database name
+ends in `_test`. They create a random schema per test, run real migrations, and
+remove only that schema in teardown. The test login needs schema-create rights
+in this disposable database. A configured but unreachable database fails tests;
+only an absent test URL produces skips.
+
+Integration tests exercise persistent CRUD, decimal/timezone behavior, pagination
+and ordering, database constraints, real rollback, migration downgrade/upgrade,
+and Alembic metadata comparison. PostgreSQL was unavailable during implementation,
+so these integration tests and online migrations remain **unverified**. Mocked
+API tests and generated migration SQL do not prove PostgreSQL compatibility.
+
+References: [SQLAlchemy PostgreSQL/psycopg](https://docs.sqlalchemy.org/en/20/dialects/postgresql.html#module-sqlalchemy.dialects.postgresql.psycopg),
+[Alembic tutorial](https://alembic.sqlalchemy.org/en/latest/tutorial.html).
