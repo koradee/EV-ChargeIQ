@@ -20,6 +20,7 @@ Responsive frontend navigation and shared application layout are implemented.
 The backend supports Open Charge Map station discovery at `GET /api/stations`.
 The station explorer supports coordinate searches, station cards, synchronized
 MapLibre markers/popups, and mobile List / Map views. A configured basemap style
-is required to display map tiles. The charging planner remains a placeholder.
+is required to display map tiles. The charging planner calculates client-side
+energy, idealized duration, and electricity cost estimates from user inputs.
 See [backend setup, API contract, and tests](backend/README.md) and
 [frontend setup, tests, and production API routing](frontend/README.md).

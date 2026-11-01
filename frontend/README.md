@@ -1,8 +1,8 @@
 # EV ChargeIQ frontend
 
 React, TypeScript, Vite, Tailwind CSS v4, and shadcn/ui. The station explorer at
-`/stations` uses the existing FastAPI station search API. The shared navigation,
-home page, and planner are preserved.
+`/stations` uses the existing FastAPI station search API. The `/planner` route
+calculates charging estimates locally. Both use the shared navigation and layout.
 
 ## Development
 
@@ -166,6 +166,65 @@ such as `/stations` serve `index.html`. Confirm direct URL navigation works.
 If the host mistakenly returns HTML for `/api/stations`, the UI reports an invalid
 response rather than treating it as station data. A separate browser API origin
 would require an explicit client/CORS design change; it is not configured here.
+
+## Charging Planner (Phase 5)
+
+Open `/planner` or choose **Charging Planner** in the header. Enter usable battery
+capacity in kWh, current and target charge percentages, assumed charger power in
+kW, your electricity tariff in INR/kWh, and charging efficiency. Select
+**Calculate estimate** (or submit with Enter). Results appear immediately in the
+browser, with no loading request. Editing any input clears the results until you
+calculate again. **Reset example** restores all six example values and clears
+results and errors. Nothing is persisted.
+
+The prefilled 60 kWh / 20% / 80% / 30 kW / INR12 per kWh / 90% values are an
+illustration, not known vehicle specifications, a station's power, or a live tariff.
+
+### Formulas
+
+```text
+battery_energy_kwh = battery_capacity_kwh * (target_soc - current_soc) / 100
+input_energy_kwh   = battery_energy_kwh / (efficiency_percent / 100)
+duration_hours     = input_energy_kwh / charger_power_kw
+cost_inr           = input_energy_kwh * tariff_inr_per_kwh
+```
+
+For the example: **36.00 kWh** added to the battery, **40.00 kWh** drawn from the
+charger, **1 hour 20 minutes** idealized duration, and **₹480.00** estimated
+electricity cost. Calculations retain JavaScript number precision; only display
+values are rounded. Energy and INR cost use two decimal places. Time is rounded
+to the nearest whole minute with hour carry; positive durations below one minute
+display **Less than 1 minute**.
+
+### Assumptions and validation
+
+Duration is an idealized constant-power estimate, not a prediction of actual
+charging time. Actual time can be longer due to battery charging curves, vehicle
+power limits, temperature, and charger behavior. Efficiency is a single assumed
+value for the entire session. Cost uses only the entered energy tariff, excluding
+session/parking fees and additional taxes or charges. There is no telemetry,
+hardware connection, station-specific power lookup, real-time tariff access,
+backend endpoint, or external API call for this calculator.
+
+Capacity and charger power must be positive; current charge is 0–100%; target
+must exceed current charge and be at most 100%; tariff is nonnegative; efficiency
+must be greater than 0 and at most 100%. The form accepts plain decimal notation
+with a period (including fractional values), trims surrounding whitespace, and
+rejects blanks, non-finite values, exponent/hexadecimal notation, grouping commas,
+and unit suffixes. Invalid values are not clamped.
+
+No arbitrary upper capacity, power, or tariff limits are imposed. Values and
+derived results must remain finite and representable. Numerical underflow of a
+positive result is rejected, as are durations whose rounded minute count exceeds
+JavaScript's maximum safe integer (9,007,199,254,740,991). These are numerical
+safeguards, not EV specification limits.
+
+Unit tests cover formulas, precision, validation, zero tariff, 100% efficiency,
+duration formatting, and numerical extremes. Planner interaction tests cover
+accessible labels/errors, keyboard submission, reset, clearing stale results,
+and the absence of network requests. Run them with the frontend commands below.
+Planner desktop/mobile visual verification remains outstanding; DOM tests do not
+verify rendered layout or overflow.
 
 ## Validation
 
