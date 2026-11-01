@@ -25,5 +25,8 @@ energy, idealized duration, and electricity cost estimates from user inputs.
 The backend also includes PostgreSQL charging-session storage with Alembic
 migrations. Session endpoints are disabled by default and restricted to explicitly
 enabled local development; these are not private per-user records.
+The `/sessions` frontend provides a responsive manual-entry form, paginated
+records, and confirmed deletion in local development. Production builds show an
+informational page only. Live frontend-to-PostgreSQL verification remains pending.
 See [backend setup, API contract, and tests](backend/README.md) and
 [frontend setup, tests, and production API routing](frontend/README.md).

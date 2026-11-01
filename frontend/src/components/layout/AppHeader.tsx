@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { BatteryCharging, Home, MapPin, Menu, Route, X } from "lucide-react"
+import { BatteryCharging, ClipboardList, Home, MapPin, Menu, Route, X } from "lucide-react"
 import { Link, NavLink } from "react-router"
 import { Button } from "@/components/ui/button"
 
@@ -7,6 +7,7 @@ const links = [
   { to: "/", label: "Home", icon: Home },
   { to: "/stations", label: "Find Stations", icon: MapPin },
   { to: "/planner", label: "Charging Planner", icon: Route },
+  { to: "/sessions", label: "My Sessions", icon: ClipboardList },
 ]
 
 export default function AppHeader() {

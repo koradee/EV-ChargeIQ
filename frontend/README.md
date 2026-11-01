@@ -226,7 +226,58 @@ and the absence of network requests. Run them with the frontend commands below.
 Planner desktop/mobile visual verification remains outstanding; DOM tests do not
 verify rendered layout or overflow.
 
-## Validation
+## My Charging Sessions (Phase 6B)
+
+`/sessions`, linked as **My Sessions**, records manually entered charging details.
+It uses relative `/api/sessions` requests through the existing Vite development
+proxy; there are no new dependencies or frontend credentials. The backend access
+guard is unchanged and remains authoritative.
+
+Session controls and requests are available only in Vite development mode on
+`localhost`, `127.0.0.1`, or `[::1]`. Production builds (including `vite preview`)
+and non-local hosts show an informational page without fetching records or
+rendering create/delete controls. This UI restriction is not authentication.
+Do not publicly expose the Vite development server or session backend, including
+through a tunnel or proxy. Do not enable the backend session API in production.
+
+For local use, follow [backend setup](../backend/README.md) to configure PostgreSQL,
+apply Alembic migrations, and explicitly enable the existing development-only
+backend settings. Start FastAPI on loopback, then run `npm run dev` here and visit
+`http://localhost:5173/sessions` (use the port Vite reports). The default `/api`
+proxy targets `http://127.0.0.1:8000`; keep its target local. A `403` response
+explains disabled access and hides session controls and previously displayed
+records. Never change the backend guard to make a public deployment work.
+
+The page lists ten records per page in backend newest-charging-date order.
+The API supplies a page count, not a total: a full final page may be followed by
+an empty page. Previous/Next and Refresh make this explicit. Offset pagination
+can shift during concurrent changes. Successful creation refreshes page one;
+deletion refreshes the current page, or the previous page when its last record
+was deleted. Deletion uses the browser's accessible native confirmation dialog.
+
+Energy and cost are sent as decimal strings, never calculated from inferred
+tariffs. The form enforces the documented backend bounds (including 3 decimal
+places for energy and 2 for cost); backend validation remains authoritative.
+The date/time input uses the browser's local timezone and sends an ISO timestamp
+with `Z`. Displayed dates are labeled local time and show the browser timezone.
+Skipped daylight-saving times are rejected; repeated hours select the browser's
+earlier occurrence. No custom timezone selection is provided.
+
+Requests are cancelled on unmount; list refreshes cancel stale reads. Mutations
+are locked against duplicate submissions and are never automatically retried.
+Cancellation or a network failure cannot undo a server-side commit: refresh and
+check the list before repeating a save. Form data is kept on failed saves and
+is not persisted in local storage. Error responses never display raw server
+bodies. Records are shared local-development data, not private user history or
+verified charging transactions. There is no editing or authentication.
+
+Session component/API tests mock HTTP responses and cover list/create/delete,
+confirmation, validation, local time, pagination, failures/retry, disabled access,
+production UI restrictions, and cancellation. Real browser layout and the full
+frontend-to-PostgreSQL flow remain unverified in this environment; jsdom tests
+do not establish mobile/desktop visual correctness or live persistence.
+
+## Validation commands
 
 ```powershell
 npm test

@@ -8,7 +8,7 @@ export default function AppLayout() {
   const previousLocation = useRef(location)
 
   useEffect(() => {
-    const title = location.pathname === "/stations" ? "Find Stations" : location.pathname === "/planner" ? "Charging Planner" : "Home"
+    const title = location.pathname === "/stations" ? "Find Stations" : location.pathname === "/planner" ? "Charging Planner" : location.pathname === "/sessions" ? "My Charging Sessions" : "Home"
     document.title = `${title} | EV ChargeIQ`
     if (previousLocation.current !== location) {
       mainRef.current?.focus()
