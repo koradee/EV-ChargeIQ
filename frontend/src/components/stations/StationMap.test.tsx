@@ -71,6 +71,13 @@ it("selects markers, displays safe popup text, highlights selection, and closes 
   expect(maps[0].easeTo).toHaveBeenCalledWith(expect.objectContaining({ center: [expect.any(Number), 18.52] }))
   fireEvent.click(screen.getByRole("button", { name: "Close station details" }))
   expect(onSelect).toHaveBeenLastCalledWith(null)
+  expect(screen.getByRole("button", { name: "Select Fixture charging station" })).toHaveFocus()
+})
+
+it("rounds provider distances in the popup for readability", () => {
+  render(<StationMap {...props} stations={[{ ...props.stations[0], distance_km: 5.165435018 }]} selectedId={123} />)
+  expect(screen.getByRole("region", { name: "Selected station details" })).toHaveTextContent("5.17 km")
+  expect(screen.queryByText(/5.165435018/)).not.toBeInTheDocument()
 })
 
 it("reuses the map across searches, removes old markers, and resizes on view changes", () => {
@@ -103,6 +110,16 @@ it("reports a map that never finishes loading", () => {
   render(<StationMap {...props} />)
   act(() => { vi.advanceTimersByTime(15000) })
   expect(screen.getByRole("alert")).toBeVisible()
+})
+
+it("clears the timeout warning when a slow basemap eventually loads", () => {
+  vi.useFakeTimers()
+  render(<StationMap {...props} />)
+  act(() => { vi.advanceTimersByTime(15000) })
+  expect(screen.getByRole("alert")).toBeVisible()
+  act(() => maps[0].emit("load"))
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  expect(screen.queryByText("Loading basemap…")).not.toBeInTheDocument()
 })
 
 it("does not request an unconfigured or demo basemap", () => {

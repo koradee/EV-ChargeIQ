@@ -223,8 +223,8 @@ Unit tests cover formulas, precision, validation, zero tariff, 100% efficiency,
 duration formatting, and numerical extremes. Planner interaction tests cover
 accessible labels/errors, keyboard submission, reset, clearing stale results,
 and the absence of network requests. Run them with the frontend commands below.
-Planner desktop/mobile visual verification remains outstanding; DOM tests do not
-verify rendered layout or overflow.
+Planner desktop/mobile verification was completed during Phase 7 in Edge at
+320, 375, 768, 1024, and 1440 px. DOM tests alone do not verify rendered layout.
 
 ## My Charging Sessions (Phase 6B)
 
@@ -273,8 +273,9 @@ verified charging transactions. There is no editing or authentication.
 
 Session component/API tests mock HTTP responses and cover list/create/delete,
 confirmation, validation, local time, pagination, failures/retry, disabled access,
-production UI restrictions, and cancellation. The full frontend-to-PostgreSQL
-flow remains unverified here; mocked tests do not establish live persistence.
+production UI restrictions, and cancellation. Phase 7 additionally verified the
+live local frontend-to-PostgreSQL flow using a disposable record; the component
+tests themselves remain mocked and do not establish live persistence.
 
 ### Station-to-journal journey (Phase 6C)
 
@@ -340,12 +341,62 @@ card/marker synchronization, mobile view switching, resizing, map reuse, load
 failures, and cleanup. Existing station search tests remain in the suite. No
 automated test fetches real station data or basemap tiles.
 
-Desktop/mobile visual and real map-interaction browser verification remains
-outstanding. jsdom tests check DOM behavior and accessibility attributes, not
-WebGL, rendered tiles, layout, or overflow. Production proxy and basemap
+Desktop/mobile and live map-interaction checks were completed in the Phase 7
+audit described below. jsdom tests check DOM behavior and accessibility attributes,
+not WebGL, rendered tiles, layout, or overflow. Production proxy and basemap
 configuration must also be verified in the chosen hosting environment. Vite
 reports a large map chunk: MapLibre is deliberately lazy-loaded; the warning is
 not suppressed.
+
+## Phase 7 audit and targeted polish
+
+The audit preserved the existing feature scope and backend guard. Changes:
+
+- Replaced vague homepage headline/HTML title with the actual purpose.
+- Removed a fixed body minimum width that caused horizontal scrolling when a
+  desktop scrollbar reduced the available width at a 320 px viewport.
+- Made station name and charging date/time fields full-width, shortened session
+  hints and notices, and moved detailed energy/time assumptions into an accessible
+  disclosure. Validation failures now also announce an error summary.
+- Reduced session-card spacing, made notes expandable, and hid pagination for
+  short first pages. Save/delete restores keyboard focus to the results heading.
+- Kept map popups inside the map at every requested viewport, rounded popup
+  distances to two decimal places, and restored focus to the selected marker
+  after closing details. A basemap that finishes after the loading timeout now
+  clears that warning; actual map errors still retain their warning.
+- Tightened session API response checks to reject out-of-contract numeric values.
+- Removed unused template assets, `App.css`, and `ComingSoon.tsx` after confirming
+  they had no consumers. No application dependencies or database tables were added.
+
+Validation: **179 frontend tests**, ESLint, TypeScript (via build), and the Vite
+production build passed. `npm audit` reported zero vulnerabilities. The backend
+passed **138 tests**, including real PostgreSQL integration/migration tests in the
+dedicated test database. A PyPI release-metadata vulnerability check covered all
+37 installed Python packages; only the local pip 25.0.1 installer had reported
+advisories. The local installer was upgraded to 26.3 and its advisory check was
+clear; application dependency pins were unchanged. This is a known-advisory check,
+not a guarantee that dependencies contain no vulnerabilities.
+The configured credentials and common token patterns were checked against 147
+Git-history blobs with no matches. Local environment files are ignored, and the
+application's local database login is not a PostgreSQL superuser. These targeted
+checks do not replace a full independent security review.
+
+Real Edge browser checks used live Open Charge Map, MapTiler styles/tiles and the
+locally enabled FastAPI/PostgreSQL API. They verified search, basemap streets and
+labels, marker/popup selection, prefill, planner estimates/reset, and creation,
+retrieval and confirmed deletion of a unique disposable session. Only the audit
+record was deleted; a database check confirmed zero audit records remained.
+All pages were checked at **320, 375, 768, 1024, and 1440 px**, with no horizontal
+overflow after the fix and map popup bounds checked at all five widths. Screenshots
+were reviewed before/after and kept outside the repository. Production preview
+showed no session form and made no session API requests at all five widths.
+
+Keyboard/focus behavior, error announcements, labels, touch targets and
+reduced-motion handling were reviewed. This is not a formal WCAG certification
+or cross-browser/device guarantee. The large lazy-loaded MapLibre chunk and the
+backend's existing TestClient deprecation warning remain. No public deployment,
+provider-key origin restrictions, TLS/proxy hardening, or external rate limiting
+was verified. Session recording remains unauthenticated local-development data.
 
 References: [Vite server proxy](https://vite.dev/config/server-options#server-proxy)
 and [Vitest](https://vitest.dev/guide/).

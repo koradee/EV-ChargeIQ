@@ -34,3 +34,12 @@ it.each([{}, sessionPage([{ ...sessionFixture, charged_at: "invalid" }]), { ...s
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(payload)))
   await expect(listSessions(0, signal)).rejects.toThrow("unexpected response")
 })
+
+it.each([
+  { energy_kwh: "0.000" }, { energy_kwh: "1.0001" }, { energy_kwh: "9".repeat(400) },
+  { total_cost_inr: "1.001" }, { total_cost_inr: "10000000000" },
+  { duration_minutes: 2147483648 }, { external_station_id: 2147483648 }, { station_name: " " },
+])("rejects response values outside the backend contract %#", async invalid => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(sessionPage([{ ...sessionFixture, ...invalid }]))))
+  await expect(listSessions(0, signal)).rejects.toThrow("unexpected response")
+})

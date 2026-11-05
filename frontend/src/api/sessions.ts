@@ -36,12 +36,13 @@ async function request(path: string, init: RequestInit): Promise<unknown> {
 }
 function session(value: unknown): ChargingSession {
   const item = value as ChargingSession | null
-  if (!item || typeof item.id !== "string" || typeof item.station_name !== "string" ||
+  if (!item || typeof item.id !== "string" || typeof item.station_name !== "string" || !item.station_name.trim() || item.station_name.length > 200 ||
     ![item.charged_at, item.created_at, item.updated_at].every(value => typeof value === "string" && /(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value))) ||
-    ![item.energy_kwh, item.total_cost_inr].every(value => typeof value === "string" && /^\d+(\.\d+)?$/.test(value)) ||
-    !Number.isInteger(item.duration_minutes) || item.duration_minutes <= 0 ||
-    !(item.notes == null || typeof item.notes === "string") ||
-    !(item.external_station_id == null || (Number.isInteger(item.external_station_id) && item.external_station_id > 0))) {
+    typeof item.energy_kwh !== "string" || !/^\d{1,9}(\.\d{1,3})?$/.test(item.energy_kwh) || Number(item.energy_kwh) <= 0 ||
+    typeof item.total_cost_inr !== "string" || !/^\d{1,10}(\.\d{1,2})?$/.test(item.total_cost_inr) ||
+    !Number.isInteger(item.duration_minutes) || item.duration_minutes <= 0 || item.duration_minutes > 2147483647 ||
+    !(item.notes == null || (typeof item.notes === "string" && item.notes.length <= 2000)) ||
+    !(item.external_station_id == null || (Number.isInteger(item.external_station_id) && item.external_station_id > 0 && item.external_station_id <= 2147483647))) {
     throw new SessionApiError("The session service returned an unexpected response.")
   }
   return item

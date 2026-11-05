@@ -32,7 +32,7 @@ export default function StationMap({ stations, query, selectedId, onSelect, visi
     map.resize()
     if (!container.current?.clientWidth) return
     if (selected && hasMapCoordinates(selected)) {
-      map.easeTo({ center: [nearbyLongitude(selected.longitude, query.longitude), selected.latitude], duration: 0 })
+      map.easeTo({ center: [nearbyLongitude(selected.longitude, query.longitude), selected.latitude], offset: [0, 70], duration: 0 })
     } else {
       map.fitBounds(searchBounds(query, stations), { padding: 55, maxZoom: 14, duration: 0 })
     }
@@ -69,7 +69,8 @@ export default function StationMap({ stations, query, selectedId, onSelect, visi
       map.addControl(new NavigationControl({ showCompass: false }), "top-right")
       map.on("load", onLoad)
       map.on("error", onError)
-      timer = setTimeout(onError, 15000)
+      // A slow map may still finish successfully. Only actual map errors latch.
+      timer = setTimeout(() => { if (!disposed) setPhase("error") }, 15000)
       observer = new ResizeObserver(() => resizeMap())
       observer.observe(container.current)
     } catch {
@@ -132,10 +133,11 @@ export default function StationMap({ stations, query, selectedId, onSelect, visi
     const coordinates: [number, number] = [nearbyLongitude(selected.longitude, query.longitude), selected.latitude]
     map.easeTo({
       center: coordinates,
+      offset: [0, 70],
       zoom: Math.min(16, Math.max(map.getZoom(), 13)),
       duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 400,
     })
-    const popup = new Popup({ closeButton: false, closeOnClick: false, focusAfterOpen: false, offset: 26, maxWidth: "280px" })
+    const popup = new Popup({ anchor: "bottom", closeButton: false, closeOnClick: false, focusAfterOpen: false, offset: 26, maxWidth: "min(280px, calc(100% - 16px))" })
       .setLngLat(coordinates).setDOMContent(popupContent).addTo(map)
     return () => { popup.remove() }
   }, [selected, selectedId, query, popupContent, styleUrl])
@@ -154,7 +156,10 @@ export default function StationMap({ stations, query, selectedId, onSelect, visi
         <div ref={container} aria-label="Interactive station map" className="h-[420px] w-full overflow-hidden rounded-xl bg-slate-900 lg:h-[560px]" />
         {isMapTiler && <a href="https://www.maptiler.com/" target="_blank" rel="noreferrer" className="absolute bottom-20 left-2 rounded bg-white/90 p-1"><img src="https://api.maptiler.com/resources/logo.svg" alt="MapTiler logo" width="100" height="25" /></a>}
       </div>
-      {selected && hasMapCoordinates(selected) && createPortal(<StationMapPopup station={selected} onClose={() => onSelect(null)} />, popupContent)}
+      {selected && hasMapCoordinates(selected) && createPortal(<StationMapPopup station={selected} onClose={() => {
+        markers.current.find(marker => marker.id === selectedId)?.button.focus()
+        onSelect(null)
+      }} />, popupContent)}
     </div>
   )
 }

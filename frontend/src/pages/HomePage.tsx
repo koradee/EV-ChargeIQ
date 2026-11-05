@@ -6,7 +6,7 @@ export default function HomePage() {
     <section className="grid items-center gap-12 lg:grid-cols-[1.25fr_1fr] lg:gap-16" aria-labelledby="home-heading">
       <div>
         <p className="text-xs font-semibold tracking-[0.2em] text-teal-300">YOUR NEXT CHARGE STARTS HERE</p>
-        <h1 id="home-heading" className="mt-6 text-4xl leading-tight font-semibold tracking-tight sm:text-6xl">Meet EV ChargeIQ.<br /><span className="text-teal-300">Make room for<br className="hidden sm:block" /> the journey.</span></h1>
+        <h1 id="home-heading" className="mt-6 text-4xl leading-tight font-semibold tracking-tight sm:text-6xl">Find your next<br className="hidden sm:block" /> charging stop.<br /><span className="text-teal-300">Plan with confidence.</span></h1>
         <p className="mt-6 max-w-lg text-lg leading-relaxed text-slate-400">Find a charging station, estimate your charge, and keep a manual record after charging.</p>
         <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
           <Link to="/stations" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-teal-300 px-5 py-3 text-sm font-semibold text-slate-950 transition-colors hover:bg-teal-200 motion-reduce:transition-none"><MapPin aria-hidden="true" className="size-4" />Find Stations<ArrowUpRight aria-hidden="true" className="size-4" /></Link>

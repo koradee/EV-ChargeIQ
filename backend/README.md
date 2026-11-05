@@ -329,9 +329,16 @@ only an absent test URL produces skips.
 
 Integration tests exercise persistent CRUD, decimal/timezone behavior, pagination
 and ordering, database constraints, real rollback, migration downgrade/upgrade,
-and Alembic metadata comparison. PostgreSQL was unavailable during implementation,
-so these integration tests and online migrations remain **unverified**. Mocked
-API tests and generated migration SQL do not prove PostgreSQL compatibility.
+and Alembic metadata comparison. During the Phase 7 audit, the existing dedicated
+`ev_chargeiq_test` database was available: all **138 backend tests passed**, including
+the nine PostgreSQL integration tests. `alembic current` reported
+`0001_charging_sessions (head)` and `alembic check` found no pending changes.
+Compilation, imports, OpenAPI routes, and dependency consistency checks passed.
+The browser also created, retrieved, and deleted one uniquely named disposable
+record through the local API; zero audit records remained afterward. Existing
+user records were not altered. These results verify this local installation,
+not a public deployment. Tests still skip integration checks when
+`TEST_DATABASE_URL` is absent; never substitute the application's database URL.
 
 References: [SQLAlchemy PostgreSQL/psycopg](https://docs.sqlalchemy.org/en/20/dialects/postgresql.html#module-sqlalchemy.dialects.postgresql.psycopg),
 [Alembic tutorial](https://alembic.sqlalchemy.org/en/latest/tutorial.html).
