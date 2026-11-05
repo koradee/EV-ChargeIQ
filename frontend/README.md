@@ -273,9 +273,50 @@ verified charging transactions. There is no editing or authentication.
 
 Session component/API tests mock HTTP responses and cover list/create/delete,
 confirmation, validation, local time, pagination, failures/retry, disabled access,
-production UI restrictions, and cancellation. Real browser layout and the full
-frontend-to-PostgreSQL flow remain unverified in this environment; jsdom tests
-do not establish mobile/desktop visual correctness or live persistence.
+production UI restrictions, and cancellation. The full frontend-to-PostgreSQL
+flow remains unverified here; mocked tests do not establish live persistence.
+
+### Station-to-journal journey (Phase 6C)
+
+The homepage now describes **Find a station → optionally estimate charging →
+charge outside the application → record the completed session**. The planner
+remains an independent, optional calculator; its estimates are never recorded
+as actual measurements.
+
+On local development hosts, station cards offer **Record a charge here**. This
+navigates to `/sessions` with the selected station name and Open Charge Map ID
+in React Router state. Both values can be reviewed and edited before submission.
+Absent/invalid IDs stay blank and optional; missing or overlong listing names
+stay blank for the driver to enter. No station lookup, new API, or database
+schema change is introduced. Router state supplies unverified convenience values,
+not proof that charging occurred. It does not include planner estimates.
+
+Charging start date/time, energy added to the battery, duration, actual reported
+total payment, and optional notes must still be entered manually. Field hints
+distinguish battery energy from electricity drawn at the charger and explain
+that payment is the driver's reported amount including applicable fees. No
+record is created until **Save session** is explicitly submitted and validated.
+The source notice and prefill clear after a successful save. Opening `/sessions`
+directly without station state, or using **My Sessions** in navigation, opens a
+blank form. A browser history entry may retain its station context; no draft is
+saved to local storage or added to URL parameters.
+
+The station action uses the same local-development check as the sessions page;
+production builds hide the action. The backend guard and disabled-access
+handling are unchanged. The homepage's journal link leads to the informational
+page in production, without fetching shared records or exposing recording controls.
+
+Phase 6C verification: 169 frontend tests passed, lint and production build passed;
+backend regression tests passed 129 with 9 PostgreSQL tests skipped because
+`TEST_DATABASE_URL` was not configured. A real headless Edge browser verified
+station-card navigation, station prefill, blank measured fields, editing,
+validation, explicit submission, list refresh, and deletion with mocked API
+responses. Screenshots were inspected at desktop/mobile sizes; session pages
+had no horizontal overflow at 320, 390, 768, and 1440 px widths. Homepage and
+station-card mobile overflow checks also passed. Production preview verified
+the absent recording action/form and no session API requests. These checks do
+not establish live PostgreSQL persistence, basemap connectivity, or coverage of
+every browser/device. The existing MapLibre bundle-size warning remains.
 
 ## Validation commands
 

@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, screen, waitFor } from "@testing-library/react"
+import { renderWithRouter as render } from "@/test/renderWithRouter"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import StationsPage from "./StationsPage"
 import { jsonResponse, stationResponse } from "@/test/stationFixture"

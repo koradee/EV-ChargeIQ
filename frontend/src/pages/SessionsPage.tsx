@@ -1,26 +1,30 @@
 import { useEffect, useRef, useState } from "react"
+import { useLocation } from "react-router"
 import { ClipboardList, Info, RotateCcw, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import SessionForm from "@/components/sessions/SessionForm"
 import { createSession, deleteSession, disabledMessage, listSessions, SessionApiError, type SessionInput, type SessionPage } from "@/api/sessions"
 import { formatSessionTime } from "@/lib/sessionForm"
+import { canRecordSessions, readSessionStation, type SessionStation } from "@/lib/sessionStation"
 
 const actionClass = "min-h-11 border border-slate-600 bg-slate-900 text-slate-100 hover:bg-slate-800"
 type ListState = { status: "loading" } | { status: "success"; data: SessionPage } | { status: "error"; message: string; disabled: boolean }
 function message(error: unknown) { return error instanceof SessionApiError ? error.message : "Unable to complete the request. Please try again." }
 
 export default function SessionsPage() {
-  const localDevelopment = import.meta.env.DEV && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)
+  const location = useLocation()
+  const localDevelopment = canRecordSessions()
+  const station = readSessionStation(location.state)
   return <section aria-labelledby="sessions-heading">
     <p className="text-xs font-semibold tracking-[0.2em] text-teal-300">CHARGING JOURNAL · LOCAL DEVELOPMENT</p>
     <h1 id="sessions-heading" className="mt-4 text-3xl font-semibold tracking-tight sm:text-5xl">My Charging Sessions</h1>
     <p className="mt-5 max-w-2xl text-lg leading-relaxed text-slate-400">Keep a manual record of energy delivered, time spent charging, and what you paid.</p>
     <div className="my-8 flex gap-3 rounded-xl border border-amber-300/20 bg-amber-300/5 p-4 text-sm leading-relaxed text-amber-100"><Info aria-hidden="true" className="mt-0.5 size-5 shrink-0" /><p>{disabledMessage} Anyone with access to the enabled local API can read or delete these records. Entries do not verify charging transactions, availability, or prices.</p></div>
-    {localDevelopment ? <LocalSessions /> : <p className="rounded-2xl border border-white/10 p-6 text-slate-300">Session controls are unavailable here. Use the local Vite development server with a locally configured backend. Production builds do not enable this feature.</p>}
+    {localDevelopment ? <LocalSessions key={location.key} station={station} /> : <p className="rounded-2xl border border-white/10 p-6 text-slate-300">Session controls are unavailable here. Use the local Vite development server with a locally configured backend. Production builds do not enable this feature.</p>}
   </section>
 }
 
-function LocalSessions() {
+function LocalSessions({ station }: { station: SessionStation | null }) {
   const [query, setQuery] = useState({ offset: 0, revision: 0 })
   const [state, setState] = useState<ListState>({ status: "loading" })
   const [busy, setBusy] = useState(false)
@@ -72,7 +76,7 @@ function LocalSessions() {
   const disabled = state.status === "error" && state.disabled
   return <div className={`grid min-w-0 gap-8 ${disabled ? "" : "xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]"}`}>
     <div className={disabled ? "hidden" : "min-w-0"}>
-      {!disabled && <SessionForm busy={busy || state.status !== "success"} onSave={save} />}
+      {!disabled && <SessionForm busy={busy || state.status !== "success"} onSave={save} station={station} />}
       <p role="status" className="mt-4 text-sm text-teal-200">{feedback}</p>
       {failure && !disabled && <p role="alert" className="mt-4 text-sm text-rose-300">{failure}</p>}
     </div>

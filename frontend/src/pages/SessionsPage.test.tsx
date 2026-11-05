@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { renderWithRouter as render } from "@/test/renderWithRouter"
 import SessionsPage from "./SessionsPage"
 import { sessionFixture, sessionPage } from "@/test/sessionFixture"
 

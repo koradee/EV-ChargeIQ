@@ -28,5 +28,9 @@ enabled local development; these are not private per-user records.
 The `/sessions` frontend provides a responsive manual-entry form, paginated
 records, and confirmed deletion in local development. Production builds show an
 informational page only. Live frontend-to-PostgreSQL verification remains pending.
+Station cards now link to a reviewable session form with the listing's name and
+ID prefilled in local development. Completed-charge measurements and payment
+remain manual, and saving requires explicit submission. The homepage explains
+discovery, optional estimation, and recording after charging outside the app.
 See [backend setup, API contract, and tests](backend/README.md) and
 [frontend setup, tests, and production API routing](frontend/README.md).
