@@ -22,6 +22,7 @@ async function search() {
 
 it("synchronizes card and marker selection and mobile List / Map controls without refetching", async () => {
   render(<StationsPage />)
+  fireEvent.click(screen.getByRole("button", { name: /Advanced Search/ }))
   await search()
   const card = screen.getByRole("article", { name: "Fixture charging station" })
   fireEvent.click(screen.getByRole("button", { name: "Show Fixture charging station on map" }))
@@ -41,6 +42,7 @@ it("synchronizes card and marker selection and mobile List / Map controls withou
 
 it("keeps station cards usable when map loading fails", async () => {
   render(<StationsPage />)
+  fireEvent.click(screen.getByRole("button", { name: /Advanced Search/ }))
   await search()
   act(() => maps[0].emit("error"))
   expect(screen.getByRole("alert")).toHaveTextContent("still use the station list")
@@ -50,6 +52,7 @@ it("keeps station cards usable when map loading fails", async () => {
 
 it("reuses the map for another search and clears the old selection", async () => {
   render(<StationsPage />)
+  fireEvent.click(screen.getByRole("button", { name: /Advanced Search/ }))
   await search()
   fireEvent.click(screen.getByRole("button", { name: "Show Fixture charging station on map" }))
   fireEvent.change(screen.getByLabelText("Radius (km)"), { target: { value: "30" } })

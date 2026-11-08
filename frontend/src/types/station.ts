@@ -23,6 +23,8 @@ export interface Station {
 }
 
 export interface StationSearch {
+  // Display context only; never sent to the station API.
+  location_label?: string
   latitude: number
   longitude: number
   radius_km: number

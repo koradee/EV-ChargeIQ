@@ -34,7 +34,7 @@ export default function StationResults({ data, selectedId, onSelect, view, onVie
       </div>
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         <div id="station-list-view" className={`${view === "list" ? "block" : "hidden"} min-w-0 lg:block`}>
-          {data.result.count === 0 ? <div className="rounded-2xl border border-white/10 p-8 text-center"><h3 className="font-semibold">No stations found in this area</h3><p className="mt-2 text-sm leading-relaxed text-slate-400">Try different coordinates or a larger radius, up to 100 km. Provider coverage varies by location.</p></div> : <div className="grid gap-5">{data.result.stations.map((station) => <StationCard key={station.id} station={station} selected={station.id === selectedId} onSelect={() => onSelect(station.id)} />)}</div>}
+          {data.result.count === 0 ? <div className="rounded-2xl border border-white/10 p-8 text-center"><h3 className="font-semibold">No stations found in this area</h3><p className="mt-2 text-sm leading-relaxed text-slate-400">Try a different place, different coordinates, or a larger radius, up to 100 km. Provider coverage varies by location.</p></div> : <div className="grid gap-5">{data.result.stations.map((station) => <StationCard key={station.id} station={station} selected={station.id === selectedId} onSelect={() => onSelect(station.id)} />)}</div>}
         </div>
         <div id="station-map-view" className={`${view === "map" ? "block" : "hidden"} min-w-0 self-start rounded-2xl border border-white/10 p-3 lg:sticky lg:top-4 lg:block`}>
           <h2 className="px-1 pb-3 text-lg font-semibold">Stations on the map</h2>

@@ -25,6 +25,7 @@ describe("station explorer", () => {
     fetchMock.mockResolvedValue(jsonResponse(stationResponse))
     const user = userEvent.setup()
     render(<StationsPage />)
+    fireEvent.click(screen.getByRole("button", { name: /Advanced Search/ }))
     expect(screen.getByText(/Pune example/)).toHaveTextContent("not your current location")
     expect(fetchMock).not.toHaveBeenCalled()
     await user.clear(screen.getByLabelText("Latitude"))
@@ -40,6 +41,7 @@ describe("station explorer", () => {
   it("renders station information, attribution, and the availability disclaimer", async () => {
     fetchMock.mockResolvedValue(jsonResponse(stationResponse))
     render(<StationsPage />)
+    fireEvent.click(screen.getByRole("button", { name: /Advanced Search/ }))
     submit()
     const card = await screen.findByRole("article", { name: "Fixture charging station" })
     expect(within(card).getByText("Fixture Road, Pune, India")).toBeVisible()
@@ -58,6 +60,7 @@ describe("station explorer", () => {
   it("handles absent optional fields without inventing station details", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ count: 1, stations: [{ id: 12, data_source: "Open Charge Map" }] }))
     render(<StationsPage />)
+    fireEvent.click(screen.getByRole("button", { name: /Advanced Search/ }))
     submit()
     await screen.findByRole("heading", { name: "Station #12" })
     expect(screen.getByText("Address not provided")).toBeVisible()
@@ -72,6 +75,7 @@ describe("station explorer", () => {
       connectors: [{ type: "Type 2", power_kw: 0 }],
     }] }))
     render(<StationsPage />)
+    fireEvent.click(screen.getByRole("button", { name: /Advanced Search/ }))
     submit()
     await screen.findByText("0 km")
     expect(screen.getByText("Type 2 · 0 kW")).toBeVisible()
@@ -81,16 +85,18 @@ describe("station explorer", () => {
   it("shows empty results and guidance", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ count: 0, stations: [] }))
     render(<StationsPage />)
+    fireEvent.click(screen.getByRole("button", { name: /Advanced Search/ }))
     submit()
     await screen.findByText("No stations found in this area")
     expect(screen.getByRole("status")).toHaveTextContent("0 stations found")
-    expect(screen.getByText(/Try different coordinates/)).toBeVisible()
+    expect(screen.getByText(/Try a different place/)).toBeVisible()
   })
 
   it("announces loading, prevents duplicate requests, and cancels on demand", async () => {
     let finish!: (value: Response) => void
     fetchMock.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
     render(<StationsPage />)
+    fireEvent.click(screen.getByRole("button", { name: /Advanced Search/ }))
     submit()
     expect(screen.getByRole("status")).toHaveTextContent("Searching for stations")
     expect(screen.getByRole("button", { name: "Searching…" })).toBeDisabled()
@@ -108,6 +114,7 @@ describe("station explorer", () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ detail: "private upstream text" }, 503))
     fetchMock.mockResolvedValueOnce(jsonResponse(stationResponse))
     render(<StationsPage />)
+    fireEvent.click(screen.getByRole("button", { name: /Advanced Search/ }))
     submit()
     expect(await screen.findByRole("alert")).toHaveTextContent("temporarily unavailable")
     expect(screen.queryByText(/private upstream text/)).not.toBeInTheDocument()
@@ -129,6 +136,7 @@ describe("station explorer", () => {
     ["Radius (km)", "101", /Enter a radius/],
   ])("validates %s=%s before requesting", (label, value, message) => {
     render(<StationsPage />)
+    fireEvent.click(screen.getByRole("button", { name: /Advanced Search/ }))
     const input = screen.getByLabelText(label)
     fireEvent.change(input, { target: { value } })
     submit()
@@ -141,6 +149,7 @@ describe("station explorer", () => {
   it("submits changed radius and boundary coordinates", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ count: 0, stations: [] }))
     render(<StationsPage />)
+    fireEvent.click(screen.getByRole("button", { name: /Advanced Search/ }))
     fireEvent.change(screen.getByLabelText("Latitude"), { target: { value: "-90" } })
     fireEvent.change(screen.getByLabelText("Longitude"), { target: { value: "180" } })
     fireEvent.change(screen.getByLabelText("Radius (km)"), { target: { value: "100" } })
@@ -153,6 +162,7 @@ describe("station explorer", () => {
   it("aborts requests when navigating away", () => {
     fetchMock.mockImplementation(() => new Promise(() => {}))
     const { unmount } = render(<StationsPage />)
+    fireEvent.click(screen.getByRole("button", { name: /Advanced Search/ }))
     submit()
     const signal = fetchMock.mock.calls[0][1]?.signal
     unmount()

@@ -18,7 +18,8 @@ manually recorded completed-session details in local development.
 ## Project Status
 Responsive frontend navigation and shared application layout are implemented.
 The backend supports Open Charge Map station discovery at `GET /api/stations`.
-The station explorer supports coordinate searches, station cards, synchronized
+The station explorer supports explicit city/place searches using MapTiler, with
+manual coordinates under Advanced Search, station cards, synchronized
 MapLibre markers/popups, and mobile List / Map views. A configured basemap style
 is required to display map tiles. The charging planner calculates client-side
 energy, idealized duration, and electricity cost estimates from user inputs.
@@ -41,3 +42,17 @@ Public session access is intentionally unavailable: authentication, authorizatio
 and deployment security have not been implemented or verified for public use.
 See [backend setup, API contract, and tests](backend/README.md) and
 [frontend setup, tests, and production API routing](frontend/README.md).
+
+## Place search (Phase 8B)
+Enter a city or place, select **Find location**, choose the correct match, then
+select **Search stations**. The radius applies around the selected place's center,
+not its entire boundary. Results identify the submitted location; changing the
+input clears the selection without relabeling previously displayed stations.
+No location requests run on page load or while typing. There is no device/IP
+geolocation, persistent tracking, or stored search history.
+
+Place search requires an explicitly configured, browser-visible public
+`VITE_MAPTILER_API_KEY`, restricted to approved origins. It is separate from the
+server-only Open Charge Map credential. The map style URL is never parsed for a
+key. Without geocoding configuration, Advanced Search remains usable.
+See the frontend README for provider terms, quota checks, and verification limits.

@@ -24,14 +24,19 @@ without changing the path. For a different development backend, copy
 `.env.example` to `.env.local`, change `API_PROXY_TARGET`, and restart Vite. This
 setting is read by the dev server and is not a browser API URL.
 
-Never put the provider key in frontend files or `VITE_` variables. No backend
+Never put the Open Charge Map key or other backend secrets in frontend files or `VITE_` variables. No backend
 contract, CORS, or authentication changes are needed for the same-origin proxy.
 
 ## Search behavior
 
-- Pune coordinates (18.5204, 73.8567) are prefilled and labeled as an example,
-  not the user's location. There is no geolocation or automatic initial request.
-- Search submits manually entered coordinates and radius, with a fixed limit of
+- The empty city/place field is the default. Select **Find location**, explicitly
+  choose one of up to five matches, then select **Search stations**. No match is
+  automatically selected. Editing the query cancels pending geocoding and clears
+  its selection. Unicode names are supported; add a state/country for ambiguity.
+- Advanced Search switches to manual coordinates. Pune coordinates (18.5204,
+  73.8567) are prefilled and labeled as an example, not the user's location.
+  Switching back requires a fresh place selection. No device/IP geolocation runs.
+- Station search submits the active mode's coordinates and radius, with a fixed limit of
   20. Latitude accepts -90 to 90, longitude -180 to 180, and radius greater than
   0 through 100 km. Inputs are validated before requesting.
 - No fetching on keystrokes or automatic polling. The submit button is disabled
@@ -47,6 +52,75 @@ contract, CORS, or authentication changes are needed for the same-origin proxy.
   details are labeled as not provided. No stations are invented as a fallback.
 - Provider-reported status does not establish real-time charger availability.
   There is no live occupancy, guaranteed pricing, or waiting-time estimate.
+
+### Place search configuration and limits
+
+Configure `VITE_MAPTILER_API_KEY` in ignored `frontend/.env.local` with your
+authorized **public browser MapTiler key**. It may be the same authorized public
+key used for the basemap, but must be set explicitly: credentials are never
+extracted from `VITE_MAP_STYLE_URL`. Never use an administrative token or Open
+Charge Map key. Restart Vite after configuration changes. Production needs this
+value at build time and a rebuild when it changes. All `VITE_` values are public.
+
+Restrict the key's allowed HTTP origins to the local hosts and production domains
+you actually use. Origin restrictions mitigate misuse, not disclosure. Confirm
+the account plan permits your intended use, remaining request quota, and origin
+restrictions in the MapTiler dashboard before live verification or deployment.
+A working basemap alone does not prove geocoding access or available quota.
+
+The typed client directly calls MapTiler's documented
+`/geocoding/{encoded-query}.json` endpoint with `autocomplete=false` and `limit=5`.
+It sends no IP proximity parameter or user credentials/cookies. Queries accept
+2–120 Unicode characters after trimming and reject control characters. Matching
+places are searched worldwide. Response longitude/latitude pairs are validated
+and converted to named fields before using the unchanged `/api/stations` client.
+The location label is frontend display context and is not sent to FastAPI.
+
+Requests have a 10-second timeout, cancellation, stale-response protection,
+duplicate prevention, sanitized errors, and explicit retry. HTTP 429 displays a
+wait-before-retrying message; no automatic retries or polling occur. Cancellation
+does not guarantee that a request already received by the provider is unbilled.
+Missing configuration leaves manual coordinate search available.
+
+Search text and network information reach MapTiler when the user submits a place
+search or retries it. No persistent search history or location database is added.
+MapTiler/OSM attribution remains visible, including when the basemap is unavailable.
+Geocoding goes directly from the browser; no new proxy/backend endpoint, SDK, or
+dependency is introduced. Permit `https://api.maptiler.com` in deployment CSP
+`connect-src` if a CSP is used. Existing production `/api` routing still applies
+to Open Charge Map station discovery; Vite's proxy only works in development.
+
+Direct geocoding is billed per API request, sharing account request allowance
+with third-party map tile traffic. Published Free limits and paid prices can
+change; Free is restricted to noncommercial use and commercial R&D, not general
+commercial production. Account quota exhaustion can also affect basemap service.
+Do not assume a public key grants unlimited requests or a particular account plan.
+No general per-second geocoding allowance was confirmed during planning; handle
+rate limiting and consult the provider/account for applicable limits.
+
+References: [REST API](https://docs.maptiler.com/cloud/api/geocoding/),
+[key restrictions](https://docs.maptiler.com/guides/developer/credentials/api-key/),
+[pricing](https://www.maptiler.com/cloud/pricing/),
+[terms, including proxy restrictions](https://www.maptiler.com/terms/cloud/),
+[privacy](https://www.maptiler.com/privacy-policy/).
+
+Phase 8B verification uses mocked geocoding/station responses in automated tests
+and real Edge browser checks. The browser basemap is a synthetic background style,
+so these checks verify MapLibre interaction but do not establish live street/label
+rendering or Indian geocoding accuracy. Live geocoding was not attempted: the
+explicit geocoding key was absent at inspection and the user requested mocked
+verification. Account plan, remaining quota, and allowed origins remain unverified.
+
+Validation on November 8, 2026: 215 frontend tests and 138 backend tests passed,
+including nine PostgreSQL checks in the dedicated test database. ESLint,
+`tsc -b`, and the production build passed; npm audit reported zero vulnerabilities.
+Headless Edge checks at 320, 375, 768, 1024, and 1440 px covered Unicode place
+input, explicit selection, station coordinates, result labels, Advanced Search,
+map/card selection, session handoff, empty results, and rate-limit retry. No
+horizontal overflow or uncaught browser exceptions were observed. Production
+checks confirmed the missing-key fallback and no session form/API requests.
+The existing large MapLibre chunk warning and backend TestClient/httpx deprecation
+warning remain. These checks are not a screen-reader or cross-browser certification.
 
 ## Interactive station map (Phase 4C)
 
