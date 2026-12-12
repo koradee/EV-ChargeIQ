@@ -1,4 +1,4 @@
-import type { SearchLocation } from "@/types/location"
+import type { SearchLocation } from "@/features/stations/types"
 
 export function locationQueryError(query: string): string | null {
   const length = [...query.trim()].length

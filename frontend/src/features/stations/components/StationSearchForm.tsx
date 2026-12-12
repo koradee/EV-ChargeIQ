@@ -1,8 +1,7 @@
 import { useRef, useState, type FormEvent } from "react"
 import { LoaderCircle, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import type { StationSearch } from "@/types/station"
-import type { SearchLocation } from "@/types/location"
+import type { SearchLocation, StationSearch } from "@/features/stations/types"
 import LocationSearch from "./LocationSearch"
 
 type Fields = { latitude: string; longitude: string; radius_km: string }

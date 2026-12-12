@@ -1,4 +1,4 @@
-import type { Station } from "@/types/station"
+import type { Station } from "@/features/stations/types"
 import { X } from "lucide-react"
 
 export default function StationMapPopup({ station, onClose }: { station: Station; onClose: () => void }) {

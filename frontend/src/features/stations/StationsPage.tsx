@@ -1,9 +1,9 @@
 import { useState } from "react"
 import { Info, MapPin, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import StationResults from "@/components/stations/StationResults"
-import StationSearchForm from "@/components/stations/StationSearchForm"
-import { useStationSearch } from "@/hooks/useStationSearch"
+import StationResults from "@/features/stations/components/StationResults"
+import StationSearchForm from "@/features/stations/components/StationSearchForm"
+import { useStationSearch } from "@/features/stations/hooks/useStationSearch"
 
 export default function StationsPage() {
   const { state, data, search, cancel } = useStationSearch()

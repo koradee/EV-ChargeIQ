@@ -1,4 +1,4 @@
-import type { SessionInput } from "@/api/sessions"
+import type { SessionInput } from "@/features/sessions/types"
 
 export type SessionFields = Record<keyof SessionInput, string>
 export const emptySession: SessionFields = { station_name: "", charged_at: "", energy_kwh: "", duration_minutes: "", total_cost_inr: "", notes: "", external_station_id: "" }

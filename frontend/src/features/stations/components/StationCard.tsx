@@ -1,9 +1,9 @@
 import { MapPin, PlugZap } from "lucide-react"
 import { Link } from "react-router"
-import type { Station } from "@/types/station"
+import type { Station } from "@/features/stations/types"
 import { Button } from "@/components/ui/button"
 import { hasMapCoordinates } from "./mapGeometry"
-import { canRecordSessions } from "@/lib/sessionStation"
+import { canRecordSessions } from "@/features/sessions/lib/sessionStation"
 
 export default function StationCard({ station, selected = false, onSelect }: { station: Station; selected?: boolean; onSelect?: () => void }) {
   const address = [station.address, station.city, station.country].filter(Boolean).join(", ")

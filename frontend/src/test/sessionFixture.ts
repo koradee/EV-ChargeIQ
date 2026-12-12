@@ -1,4 +1,4 @@
-import type { ChargingSession } from "@/api/sessions"
+import type { ChargingSession } from "@/features/sessions/types"
 export const sessionFixture: ChargingSession = {
   id: "31a275d9-e620-40a0-a3c7-f2fa67cbd005", station_name: "Pune receipt entry",
   charged_at: "2026-11-01T05:00:00Z", energy_kwh: "36.125", duration_minutes: 80,

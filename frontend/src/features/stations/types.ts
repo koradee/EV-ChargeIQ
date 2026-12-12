@@ -35,3 +35,11 @@ export interface StationSearchResponse {
   stations: Station[]
   count: number
 }
+
+// A geocoded place chosen in place search (MapTiler), used as a search center.
+export interface SearchLocation {
+  id: string
+  label: string
+  latitude: number
+  longitude: number
+}

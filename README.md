@@ -3,6 +3,9 @@
 A full-stack EV charging companion: find stations, estimate a charge, and keep
 manually recorded completed-session details in local development.
 
+**New to the code?** Start with [ARCHITECTURE.md](ARCHITECTURE.md): how the
+pieces connect, the folder layout, and where new code belongs.
+
 ## Implemented capabilities
 - Charging station discovery
 - Smart charging planner

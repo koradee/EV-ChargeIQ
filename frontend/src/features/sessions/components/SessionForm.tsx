@@ -1,9 +1,9 @@
 import { useRef, useState, type FormEvent } from "react"
 import { Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import type { SessionInput } from "@/api/sessions"
-import { emptySession, parseSession, type SessionFields } from "@/lib/sessionForm"
-import type { SessionStation } from "@/lib/sessionStation"
+import type { SessionInput } from "@/features/sessions/types"
+import { emptySession, parseSession, type SessionFields } from "@/features/sessions/lib/sessionForm"
+import type { SessionStation } from "@/features/sessions/lib/sessionStation"
 
 const fields: { key: keyof SessionFields; label: string; hint?: string; type?: string; optional?: boolean }[] = [
   { key: "station_name", label: "Station name" },

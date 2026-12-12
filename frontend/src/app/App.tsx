@@ -1,9 +1,9 @@
 import { BrowserRouter, Route, Routes } from "react-router"
-import AppLayout from "@/components/layout/AppLayout"
-import HomePage from "@/pages/HomePage"
-import StationsPage from "@/pages/StationsPage"
-import PlannerPage from "@/pages/PlannerPage"
-import SessionsPage from "@/pages/SessionsPage"
+import AppLayout from "@/app/layout/AppLayout"
+import HomePage from "@/features/home/HomePage"
+import StationsPage from "@/features/stations/StationsPage"
+import PlannerPage from "@/features/planner/PlannerPage"
+import SessionsPage from "@/features/sessions/SessionsPage"
 
 export default function App() {
   return (

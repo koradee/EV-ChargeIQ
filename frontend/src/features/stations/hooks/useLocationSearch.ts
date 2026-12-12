@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
-import { searchLocations } from "@/api/locations"
-import type { SearchLocation } from "@/types/location"
+import { searchLocations } from "@/features/stations/api/locations"
+import type { SearchLocation } from "@/features/stations/types"
 
 type State =
   | { status: "idle" }

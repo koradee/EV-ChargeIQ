@@ -1,4 +1,4 @@
-import type { Station, StationSearch } from "@/types/station"
+import type { Station, StationSearch } from "@/features/stations/types"
 
 export const MAX_MAP_LATITUDE = 85.051129
 

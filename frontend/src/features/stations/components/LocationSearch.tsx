@@ -1,8 +1,8 @@
 import { useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { locationQueryError, locationSearchConfigured } from "@/api/locations"
-import { useLocationSearch } from "@/hooks/useLocationSearch"
-import type { SearchLocation } from "@/types/location"
+import { locationQueryError, locationSearchConfigured } from "@/features/stations/api/locations"
+import { useLocationSearch } from "@/features/stations/hooks/useLocationSearch"
+import type { SearchLocation } from "@/features/stations/types"
 
 type Props = { selected: SearchLocation | null; onSelect: (location: SearchLocation | null) => void }
 

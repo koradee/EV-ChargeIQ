@@ -1,4 +1,4 @@
-import type { StationSearchResponse } from "@/types/station"
+import type { StationSearchResponse } from "@/features/stations/types"
 
 // Synthetic data for tests only. Never used as a UI fallback.
 export const stationResponse: StationSearchResponse = {

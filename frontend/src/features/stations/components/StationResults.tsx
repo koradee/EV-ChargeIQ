@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
-import type { StationSearch, StationSearchResponse } from "@/types/station"
+import type { StationSearch, StationSearchResponse } from "@/features/stations/types"
 import StationCard from "./StationCard"
 import { hasMapCoordinates, MAX_MAP_LATITUDE } from "./mapGeometry"
 

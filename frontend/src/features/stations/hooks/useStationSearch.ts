@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
-import { searchStations } from "@/api/stations"
-import type { StationSearch, StationSearchResponse } from "@/types/station"
+import { searchStations } from "@/features/stations/api/stations"
+import type { StationSearch, StationSearchResponse } from "@/features/stations/types"
 
 type SearchState =
   | { status: "idle" }

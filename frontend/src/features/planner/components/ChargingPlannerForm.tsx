@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from "react"
 import { Calculator, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { calculateCharging, exampleChargingFields, parseChargingInputs, type ChargingErrors, type ChargingEstimate, type ChargingFields } from "@/lib/chargingCalculations"
+import { calculateCharging, exampleChargingFields, parseChargingInputs, type ChargingErrors, type ChargingEstimate, type ChargingFields } from "@/features/planner/lib/chargingCalculations"
 
 const fields: { key: keyof ChargingFields; label: string; hint: string }[] = [
   { key: "batteryCapacityKwh", label: "Battery capacity (kWh)", hint: "Use your vehicle's usable battery capacity." },

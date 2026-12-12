@@ -1,4 +1,4 @@
-import type { Station, StationSearch, StationSearchResponse } from "@/types/station"
+import type { Station, StationSearch, StationSearchResponse } from "@/features/stations/types"
 
 const invalidResponse = "The station service returned an unexpected response. Please try again."
 

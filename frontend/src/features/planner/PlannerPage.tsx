@@ -1,7 +1,7 @@
 import { useState } from "react"
-import ChargingPlannerForm from "@/components/planner/ChargingPlannerForm"
-import ChargingResults from "@/components/planner/ChargingResults"
-import type { ChargingEstimate } from "@/lib/chargingCalculations"
+import ChargingPlannerForm from "@/features/planner/components/ChargingPlannerForm"
+import ChargingResults from "@/features/planner/components/ChargingResults"
+import type { ChargingEstimate } from "@/features/planner/lib/chargingCalculations"
 
 export default function PlannerPage() {
   const [estimate, setEstimate] = useState<ChargingEstimate | null>(null)

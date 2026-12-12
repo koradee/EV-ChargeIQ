@@ -1,5 +1,5 @@
 import { BatteryCharging, Clock3, IndianRupee, Zap } from "lucide-react"
-import { formatCost, formatDuration, formatEnergy, type ChargingEstimate } from "@/lib/chargingCalculations"
+import { formatCost, formatDuration, formatEnergy, type ChargingEstimate } from "@/features/planner/lib/chargingCalculations"
 
 export default function ChargingResults({ estimate }: { estimate: ChargingEstimate | null }) {
   const cards = estimate ? [
