@@ -40,6 +40,7 @@ and where new code belongs. Setup steps and the full API contract are in
 EV-ChargeIQ/
 ├── ARCHITECTURE.md        ← this file
 ├── README.md              project overview and status
+├── .github/workflows/     GitHub Actions CI (ci.yml): tests, lint, build, migrations
 ├── backend/               Python / FastAPI API
 │   ├── app/               application code (layered, see below)
 │   ├── migrations/        Alembic database migrations

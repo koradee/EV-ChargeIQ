@@ -1,5 +1,7 @@
 ﻿# EV ChargeIQ
 
+[![CI](https://github.com/koradee/EV-ChargeIQ/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/koradee/EV-ChargeIQ/actions/workflows/ci.yml)
+
 A full-stack companion app for electric-vehicle drivers. Find charging stations
 near any place, estimate how long a charge will take and what it will cost, and
 keep a journal of completed charging sessions.
@@ -111,10 +113,11 @@ development server. Production builds show an information page instead.
 ## Running the tests
 
 ```powershell
-# Frontend: tests, lint and production build
+# Frontend: type-check, lint, tests and production build
 Set-Location frontend
-npm test
+npx tsc -b
 npm run lint
+npm test
 npm run build
 
 # Backend
@@ -122,10 +125,54 @@ Set-Location ../backend
 ../.venv/Scripts/python.exe -m pytest -q
 ```
 
-All outside services are mocked, so the tests need no API keys. The backend's
-PostgreSQL integration tests are skipped unless `TEST_DATABASE_URL` points to a
-separate, disposable database whose name ends in `_test`. See
-[backend/README.md](backend/README.md#session-tests-and-verification-status).
+All outside services are mocked, so the tests need no API keys.
+
+**PostgreSQL integration tests** run only when `TEST_DATABASE_URL` points to a
+separate, disposable database whose name ends in `_test`. Without it they are
+skipped. Each test creates and then drops its own temporary schema, so your
+application database is never touched:
+
+```powershell
+# In the backend/ folder; use your own test login and password
+$env:TEST_DATABASE_URL = "postgresql+psycopg://ev_chargeiq:YOUR_PASSWORD@127.0.0.1:5432/ev_chargeiq_test"
+../.venv/Scripts/python.exe -m pytest -q -rs
+```
+
+More detail is in [backend/README.md](backend/README.md#session-tests-and-verification-status).
+
+### Continuous integration
+
+[GitHub Actions](.github/workflows/ci.yml) runs on every push to `main` and on
+every pull request:
+
+- **Frontend:** clean install, production-dependency audit, type-check, lint,
+  tests and production build.
+- **Backend:** install, compile and import check, unit tests, the PostgreSQL
+  integration tests against a throwaway PostgreSQL 18 container (the job fails
+  if they are skipped), and an Alembic migration roundtrip with a drift check.
+
+CI uses no real API keys or databases, and it does not deploy anything.
+
+### Dependency security checks
+
+```powershell
+# Frontend (from frontend/): all dependencies, then production only
+npm audit
+npm audit --omit=dev
+
+# Backend (from the repository root): pip-audit in a throwaway environment outside the project
+python -m venv $env:TEMP\pip-audit-venv
+& $env:TEMP\pip-audit-venv\Scripts\python.exe -m pip install pip-audit
+& $env:TEMP\pip-audit-venv\Scripts\python.exe -m pip_audit -r backend/requirements.txt
+```
+
+### Supported versions
+
+| Tool | Supported | Used in CI |
+|---|---|---|
+| Node.js | 22.22 or newer | 24 |
+| Python | 3.12 | 3.12 |
+| PostgreSQL | Tested on 18 | 18 |
 
 ## API overview
 
@@ -162,9 +209,9 @@ each folder is for, and where new code belongs.
   chargers slow down near a full battery, so estimates above about 80% will be
   too short.
 - **Costs are in Indian rupees only.**
-- **Not yet ready for public deployment.** There is no rate limiting, caching or
-  continuous integration yet. A production nginx template is in
-  [frontend/deploy/](frontend/deploy/nginx.conf.template).
+- **Not yet ready for public deployment.** There is no rate limiting or caching
+  on the station search, and nothing is deployed automatically. A production
+  nginx template is in [frontend/deploy/](frontend/deploy/nginx.conf.template).
 
 ## Privacy
 
