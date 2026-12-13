@@ -106,7 +106,7 @@ jobs:
       - name: Compile and import check
         run: |
           python -m compileall -q app migrations tests
-          python -c "from app.main import app; paths = set(app.openapi()['paths']); assert {'/health', '/api/stations', '/api/sessions'} <= paths, paths"
+          python -c "from app.main import app; paths = set(app.openapi()['paths']); assert {'/health', '/api/stations', '/api/sessions', '/api/auth/login', '/api/auth/me'} <= paths, paths"
 
       - name: Unit tests
         run: python -m pytest -q -m "not postgres"

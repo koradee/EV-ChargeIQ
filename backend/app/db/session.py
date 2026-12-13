@@ -9,6 +9,7 @@ from sqlalchemy.engine import Engine, URL, make_url
 from sqlalchemy.exc import ArgumentError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.auth_access import AuthAccess
 from app.core.config import ConfigurationError
 from app.core.session_access import require_session_access
 
@@ -32,9 +33,13 @@ def get_engine() -> Engine:
     )
 
 
-def get_db(
-    access: Annotated[None, Depends(require_session_access)],
-) -> Iterator[Session]:
+def open_database_session(code: str, message: str) -> Iterator[Session]:
+    """Generic per-request session with sanitized 503 errors.
+
+    Not a FastAPI dependency on its own: every route-facing dependency below
+    must put its own access policy in front of it, so that blocked requests
+    are rejected before any database access.
+    """
     try:
         with Session(get_engine(), expire_on_commit=False) as session:
             try:
@@ -43,7 +48,20 @@ def get_db(
                 session.rollback()
                 raise
     except (ConfigurationError, SQLAlchemyError):
-        raise HTTPException(503, detail={
-            "code": "session_storage_unavailable",
-            "message": "Charging session storage is unavailable.",
-        }) from None
+        raise HTTPException(503, detail={"code": code, "message": message}) from None
+
+
+def get_auth_db(settings: AuthAccess) -> Iterator[Session]:
+    """Authentication database access behind its own development policy."""
+    yield from open_database_session(
+        "auth_storage_unavailable", "Authentication storage is unavailable.",
+    )
+
+
+def get_db(
+    access: Annotated[None, Depends(require_session_access)],
+) -> Iterator[Session]:
+    """Charging-session (journal) database access behind the development guard."""
+    yield from open_database_session(
+        "session_storage_unavailable", "Charging session storage is unavailable.",
+    )

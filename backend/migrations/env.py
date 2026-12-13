@@ -4,11 +4,12 @@ from alembic import context
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, pool
 
+import app.models  # noqa: F401  (registers every table on Base.metadata)
+from app.db.base import Base
 from app.db.session import get_database_url
-from app.models.charging_session import ChargingSession
 
 config = context.config
-target_metadata = ChargingSession.metadata
+target_metadata = Base.metadata
 
 
 def migrate(connection) -> None:

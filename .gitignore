@@ -26,3 +26,6 @@ ml/models/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local development email outbox (contains verification links)
+.dev-outbox/
