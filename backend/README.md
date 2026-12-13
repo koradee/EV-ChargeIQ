@@ -342,3 +342,291 @@ not a public deployment. Tests still skip integration checks when
 
 References: [SQLAlchemy PostgreSQL/psycopg](https://docs.sqlalchemy.org/en/20/dialects/postgresql.html#module-sqlalchemy.dialects.postgresql.psycopg),
 [Alembic tutorial](https://alembic.sqlalchemy.org/en/latest/tutorial.html).
+
+## Authentication foundation (Phase 9B, backend only)
+
+> **Status:** backend foundation only. The frontend is **not** integrated, the
+> charging journal is **not** owned by users yet (Phase 9C), and public
+> authentication stays **disabled**: every `/api/auth/*` route works only in
+> explicitly enabled local development. This is not finished multi-user
+> functionality.
+
+### Architecture
+
+Self-managed, server-side sessions:
+
+- **Passwords:** Argon2id via `pwdlib` (see *Password hashing* below). Plaintext
+  passwords and hashes are never stored in plain form or logged.
+- **Sessions:** a random 32-byte token (`secrets.token_urlsafe(32)`) in an
+  HttpOnly, `SameSite=Strict` cookie. PostgreSQL stores only its SHA-256 hash.
+  Idle (7 days) and absolute (30 days) expiry are enforced on every request,
+  whatever the browser does with the cookie.
+- **Email verification:** single-use, 24-hour tokens (also stored as SHA-256)
+  are required before a login can succeed.
+- **CSRF:** a custom header, an exact `Origin` match and Fetch Metadata checks
+  on every state-changing auth request. No CORS is granted.
+- **Rate limiting:** atomic PostgreSQL counters keyed by HMAC-SHA256, so raw
+  emails and IP addresses are never stored.
+
+Code layout:
+
+```
+app/api/auth.py                 routes, cookies, error mapping
+app/core/auth_config.py         fail-closed settings and cookie profiles
+app/core/auth_access.py         development gate + configuration + CSRF
+app/core/local_access.py        shared loopback/development gate (also used by the journal)
+app/models/auth.py              users, auth_sessions, auth_email_tokens, auth_rate_limits
+app/schemas/auth.py             request/response contracts
+app/services/auth/passwords.py  policy, Argon2id, dummy verification, rehash, concurrency bound
+app/services/auth/tokens.py     token generation, hashing, format checks
+app/services/auth/users.py      email normalization, registration, credential checks
+app/services/auth/verification.py  issue / consume / resend verification tokens
+app/services/auth/sessions.py   create / authenticate / revoke sessions
+app/services/auth/rate_limit.py fixed-window PostgreSQL rate limiting
+app/services/auth/email.py      email abstraction: memory and dev-outbox adapters
+app/services/auth/maintenance.py cleanup of expired rows
+```
+
+### Access policy
+
+Checked in this order, before any database access:
+
+1. **Development gate** (403 `auth_api_disabled`): `APP_ENV=development`,
+   `ENABLE_DEV_AUTH_API=true`, a loopback client, a loopback Host and a
+   loopback Origin if one is sent. `ENABLE_DEV_SESSION_API` does not enable
+   auth, and auth settings do not enable the journal.
+2. **Configuration** (503 `auth_not_configured`): all auth settings must be
+   valid. Any other `APP_ENV` is refused, even when an HTTPS origin and the
+   production cookie profile are configured.
+3. **CSRF** (403 `csrf_rejected`), for every `POST`.
+
+The journal keeps its own guard (`require_session_access` → `get_db`), and the
+database dependency is now split. `open_database_session` is generic and is
+never used without a policy in front of it. `get_db` (journal) and
+`get_auth_db` (auth) each require their own guard first. Station search stays
+public and unchanged.
+
+### Database tables (migration `0002_auth_foundation`)
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `users` | `id` UUID PK, `email` (unique, lower-case, ≤254), `password_hash` (must start `$argon2id$`), `email_verified_at` nullable, `created_at`, `updated_at` | |
+| `auth_sessions` | `id` UUID PK, `user_id` → users (CASCADE), `token_hash` 32 bytes unique, `created_at`, `last_seen_at`, `expires_at` | indexes on user, expiry, last-seen |
+| `auth_email_tokens` | `id` UUID PK, `user_id` → users (CASCADE), `purpose` (`email_verification` or reserved `password_reset`), `token_hash` unique, `created_at`, `expires_at`, `consumed_at` nullable | index on (user, purpose) and expiry |
+| `auth_rate_limits` | PK (`bucket`, `key_hash`, `window_start`), `request_count` ≥ 0 | cleanup index on `window_start` |
+
+All timestamps are `timestamptz` with `isfinite` checks. The migration does not
+touch `charging_sessions`, and downgrading to `0001` drops only the auth tables.
+
+### API contract
+
+All responses carry `Cache-Control: no-store`. Errors use the existing
+`{"detail": {"code", "message"}}` shape. Request validation errors keep
+FastAPI's list shape, but on auth routes they never echo submitted values.
+Every `POST` needs `X-EVCIQ-CSRF: 1`, and its `Origin` (if sent) must equal
+`AUTH_APP_ORIGIN`.
+
+| Method & path | Body | Success | Notable errors |
+|---|---|---|---|
+| `POST /api/auth/register` | `{email, password}` | 202, generic message (same for new and existing emails) | 422 `invalid_email`, `password_too_short`, `password_too_long`, `password_too_common`; 429 |
+| `POST /api/auth/verify-email` | `{token}` | 200 `{"status": "verified"}` | 400 `invalid_verification_token` (unknown, expired, reused or malformed); 429 |
+| `POST /api/auth/resend-verification` | `{email}` | 202, generic message | 422 `invalid_email`; 429 |
+| `POST /api/auth/login` | `{email, password}` | 200 `{"user": {...}}` + session cookie | 401 `invalid_credentials` (same for wrong password and unknown email); 403 `email_verification_required`; 429 |
+| `POST /api/auth/logout` | none | 204, cookie cleared (idempotent) | |
+| `POST /api/auth/logout-all` | none | 204, every session of the user revoked | 401 `not_authenticated` |
+| `GET /api/auth/me` | none | 200 `{"user": {id, email, email_verified_at, created_at}}` | 401 `not_authenticated` |
+
+Shared errors: 403 `auth_api_disabled`, 403 `csrf_rejected`, 503
+`auth_not_configured`, 503 `auth_busy` (all hashing slots busy, with
+`Retry-After`), 503 `auth_storage_unavailable`. Every 429 is
+`rate_limited` with a `Retry-After` header in seconds. Response bodies never
+contain password hashes, raw session tokens or rate-limit identifiers.
+
+### Passwords
+
+- 15–128 characters, counted after Unicode NFKC normalization. No composition
+  rules. Spaces, Unicode and generated passwords are accepted. Nothing is
+  trimmed or truncated.
+- Blocked: about 10,900 common passwords of 15+ characters from SecLists (MIT;
+  see `app/services/auth/data/README.md`), case-insensitive and also with
+  whitespace removed. Also blocked: a single repeated character, and the
+  account's email address or its local part.
+- Unknown emails are checked against a dummy Argon2id hash, so they cost the
+  same as a wrong password.
+- When the approved parameters change, a stored hash is upgraded at the next
+  successful login.
+
+### Password hashing
+
+Argon2id, **memory 64 MiB, 3 iterations, parallelism 4**, 16-byte salt,
+32-byte output. This is RFC 9106's second recommended option, the argon2-cffi
+and pwdlib default, and above the OWASP minimum (19 MiB, t=2, p=1).
+
+At most **2** hash or verify operations run at once (`HASHING_SLOTS`), which
+caps hashing memory at about 128 MiB. A request waits up to 10 seconds for a
+slot before getting 503 `auth_busy`. Auth routes are synchronous, so FastAPI
+runs them in its thread pool and hashing never blocks the event loop. Tests
+use the production parameters.
+
+Benchmark (`../.venv/Scripts/python.exe scripts/benchmark_password_hashing.py`,
+Windows 11 laptop, 16 CPU threads, Python 3.12, 2026-12-13):
+
+| Measure | Result |
+|---|---|
+| hash | median 92 ms (min 89, max 98; 20 runs) |
+| verify | median 59 ms (min 57, max 62; 20 runs) |
+| 8 concurrent hashes through 2 slots | 282 ms total |
+| peak process memory | 25 MiB idle → 89 MiB after sequential → 153 MiB after the concurrent burst |
+
+Re-run the benchmark on the target host before deployment. If the host has
+little memory, lower `HASHING_SLOTS` rather than the Argon2 parameters.
+
+### Cookies and tokens
+
+| | Local development | Future production |
+|---|---|---|
+| Name | `evciq_session` | `__Host-evciq_session` |
+| Secure | off (only for an `http://` loopback origin in development) | on |
+| HttpOnly / SameSite / Path / Domain | yes / Strict / `/` / none | yes / Strict / `/` / none |
+
+The profile comes from `AUTH_APP_ORIGIN`: `https://` selects the production
+profile, and plain `http://` is allowed only for localhost, 127.0.0.1 or
+[::1] in development. `auth_config.validate_cookie_settings` rejects unsafe
+combinations. Cookies are deleted with the same scope attributes they were set
+with. `Max-Age` is the absolute lifetime, but expiry is always decided on the
+server.
+
+- Every successful login creates a new token and revokes whatever session
+  cookie the browser sent (session-fixation protection).
+- Logout deletes the server-side row immediately. Logout-all deletes every
+  session of the user.
+- `last_seen_at` is updated at most every 5 minutes, using
+  `GREATEST(last_seen_at, now)` so it stays correct under concurrent requests.
+- A user keeps at most 10 sessions; the oldest are removed first.
+- Malformed cookies or tokens are rejected before any query. Tokens are looked
+  up by SHA-256 hash, so raw tokens are never compared.
+
+### Rate limits
+
+| Bucket | Limit |
+|---|---|
+| Login, per account (failed attempts) | 5 per 15 minutes |
+| Login, per IP (all attempts) | 20 per 15 minutes |
+| Registration, per IP | 5 per hour |
+| Resend verification, per account / per IP | 3 / 10 per hour |
+| Verification-token submissions, per IP | 20 per hour |
+
+- Every hit is one `INSERT … ON CONFLICT DO UPDATE … RETURNING`, so concurrent
+  requests get exact counts. This is covered by tests with 12 concurrent hits.
+- Login reserves a failure slot before checking the password, so concurrent
+  guesses cannot get past 5. A correct password gives the slot back.
+- Identifiers are stored as HMAC-SHA256 keyed with `AUTH_RATE_LIMIT_SECRET`.
+  Account keys use the submitted address, so unknown emails are throttled the
+  same way as real ones.
+- Windows are fixed, so a burst of up to twice a limit is possible across a
+  window boundary.
+- There is no permanent lockout. Expired counters are deleted at random during
+  requests (1% chance, batches of 1,000) and by
+  `../.venv/Scripts/python.exe -m app.services.auth.maintenance`, which also
+  deletes expired sessions and email tokens.
+- **Denial-of-service risk:** anyone who knows a user's email can block that
+  user's logins for up to 15 minutes by sending 5 wrong passwords. This was
+  accepted for now: it is never permanent, and the per-IP limit slows mass
+  abuse. Options before launch: a CAPTCHA after failures, or per-account
+  limits keyed together with the client network.
+- **Trusted proxies:** the client IP is the direct TCP peer.
+  `X-Forwarded-For`, `X-Real-IP` and `Forwarded` are ignored. Behind a reverse
+  proxy, every user would share the proxy's IP. Deployment must configure a
+  specific trusted proxy (for example uvicorn `--proxy-headers
+  --forwarded-allow-ips=<proxy address>`), never `*`, and the development
+  gate must not run behind a proxy that makes public traffic look local.
+
+### Local configuration
+
+Add these to `backend/.env` (never commit it). Generate the secret yourself and
+don't reuse it anywhere:
+
+```
+APP_ENV=development
+ENABLE_DEV_AUTH_API=true
+AUTH_APP_ORIGIN=http://localhost:5173
+AUTH_RATE_LIMIT_SECRET=<output of: python -c "import secrets; print(secrets.token_urlsafe(48))">
+AUTH_EMAIL_ADAPTER=dev_outbox
+```
+
+Then apply the migration to your local database:
+
+```powershell
+Set-Location backend
+../.venv/Scripts/python.exe -m alembic upgrade head
+```
+
+### Getting the verification link locally
+
+No real email is sent. With `AUTH_EMAIL_ADAPTER=dev_outbox`, each message is
+written to `backend/.dev-outbox/` as a `.txt` file. The folder is git-ignored,
+and its files are private where the operating system supports it.
+Verification links are never written to the application logs.
+
+1. Register with `POST /api/auth/register`.
+2. Open the newest file:
+   `Get-ChildItem backend/.dev-outbox | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content`
+3. Copy the part after `#token=` from
+   `http://localhost:5173/verify-email#token=…` and send it to
+   `POST /api/auth/verify-email` as `{"token": "…"}`. A frontend page for this
+   link comes in a later phase. The token is in the URL fragment so that
+   browsers never send it to a server.
+4. Delete the outbox files when you are done.
+
+Links are built from `AUTH_APP_ORIGIN`, never from the request's Host header.
+Example requests (PowerShell, backend at `127.0.0.1:8000`):
+
+```powershell
+$h = @{ "X-EVCIQ-CSRF" = "1"; "Origin" = "http://localhost:5173" }
+$s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/auth/register -Headers $h -ContentType application/json -Body '{"email":"you@example.com","password":"a long passphrase you choose"}'
+Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/auth/verify-email -Headers $h -ContentType application/json -Body '{"token":"PASTE_TOKEN"}'
+Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/auth/login -Headers $h -ContentType application/json -WebSession $s -Body '{"email":"you@example.com","password":"a long passphrase you choose"}'
+Invoke-RestMethod -Uri http://localhost:8000/api/auth/me -WebSession $s
+```
+
+### Auth tests
+
+- `tests/test_auth_unit.py` needs no database. It covers configuration,
+  cookie profiles, the development gate, CSRF (custom header, foreign and
+  `null` origins, Fetch Metadata), password policy, hashing, rehashing, the
+  concurrency bound, tokens, email normalization, rate-limit math, the email
+  adapters, `no-store` headers, input not being echoed, and journal-guard
+  regressions. Most HTTP tests replace the engine with one that fails if
+  touched, proving the checks run before database access.
+- `tests/test_auth_postgres.py` (marked `postgres`) uses the same disposable
+  per-test schema approach as the journal tests. It covers registration,
+  normalized and concurrent duplicates, verification (expiry, reuse,
+  concurrent consumption, resend), login, `/me`, idle and absolute expiry,
+  session fixation, logout and logout-all, rehash-on-login, every rate limit
+  (including concurrent hits), cleanup, log hygiene, constraints, cascades,
+  and the migrations (`0001 → 0002` with existing charging records preserved,
+  empty database → head, `alembic check`, downgrade and upgrade).
+
+```powershell
+Set-Location backend
+../.venv/Scripts/python.exe -m pytest -q -m "not postgres"
+# With TEST_DATABASE_URL pointing at your dedicated *_test database:
+../.venv/Scripts/python.exe -m pytest -q -rs -m postgres
+```
+
+### Remaining limitations
+
+- No frontend pages, and the journal is not yet tied to users (Phase 9C).
+- No password recovery and no account deletion. Both are required before
+  public launch. `password_reset` is only a reserved token purpose.
+- No production email provider. Production configuration refuses to start
+  auth at all.
+- Emails must be ASCII. Internationalized addresses are rejected for now.
+- Duplicate registrations send no email, so the owner of an unverified
+  account must use resend.
+- New and duplicate registrations take slightly different time: both hash the
+  password, but only new accounts write a token and send an email.
+- Fixed-window rate limits allow boundary bursts. The account-throttle
+  denial-of-service risk is described above.
+- No MFA, social login or admin tooling.

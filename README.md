@@ -184,6 +184,8 @@ python -m venv $env:TEMP\pip-audit-venv
 | `GET` | `/api/sessions` | List sessions, newest first (development only) |
 | `GET` | `/api/sessions/{id}` | Get one session (development only) |
 | `DELETE` | `/api/sessions/{id}` | Delete a session (development only) |
+| `POST` | `/api/auth/register`, `/verify-email`, `/resend-verification`, `/login`, `/logout`, `/logout-all` | Authentication foundation (local development only, backend only) |
+| `GET` | `/api/auth/me` | Current user (local development only) |
 
 Parameters, limits and error codes are documented in [backend/README.md](backend/README.md).
 
@@ -201,8 +203,11 @@ each folder is for, and where new code belongs.
 
 ## Known limitations
 
-- **No user accounts.** Journal records are shared, unauthenticated development
-  data, so the journal is turned off outside local development.
+- **No user accounts in the app yet.** A backend authentication foundation
+  exists (Phase 9B), but it runs only in local development. The frontend does
+  not use it, and there is no password recovery or account deletion yet.
+  Journal records are still shared, unauthenticated development data, so the
+  journal is turned off outside local development.
 - **Station status is not live availability.** It is what the data provider
   reports and may be incomplete or out of date.
 - **Planner estimates are idealised.** They assume constant charging power. Real

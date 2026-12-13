@@ -32,7 +32,12 @@ and where new code belongs. Setup steps and the full API contract are in
   origin-restricted key, for basemap tiles and place-name search.
 - PostgreSQL stores charging sessions. The session API stays switched off
   unless `APP_ENV=development`, `ENABLE_DEV_SESSION_API=true`, and the request
-  comes from the local machine. There is no authentication yet.
+  comes from the local machine.
+- A backend authentication foundation exists (Phase 9B: users, server-side
+  sessions in HttpOnly cookies, email verification, CSRF checks, rate limits).
+  It is **local-development only**. The frontend does not use it yet, and the
+  journal is not yet owned by users. See
+  [backend/README.md](backend/README.md#authentication-foundation-phase-9b-backend-only).
 
 ## Repository layout
 
@@ -118,14 +123,18 @@ backend/app/
 ├── api/              HTTP layer: routes, query validation, status codes
 │   ├── health.py     GET /health
 │   ├── stations.py   GET /api/stations
-│   └── sessions.py   POST/GET /api/sessions, GET/DELETE /api/sessions/{id}
+│   ├── sessions.py   POST/GET /api/sessions, GET/DELETE /api/sessions/{id}
+│   └── auth.py       /api/auth/* (register, verify, login, logout, me), development only
 ├── services/         business logic and outside calls
 │   ├── open_charge_map.py     calls the provider and normalises stations
-│   └── charging_sessions.py   create, list, get, delete sessions
+│   ├── charging_sessions.py   create, list, get, delete sessions
+│   └── auth/         passwords, tokens, users, verification, sessions,
+│                     rate limits, email adapters, cleanup
 ├── schemas/          Pydantic request/response contracts (the public API shape)
-├── models/           SQLAlchemy tables (charging_sessions)
+├── models/           SQLAlchemy tables (charging_sessions; users and auth_* tables)
 ├── db/               engine and per-request database session
-└── core/             configuration and the development-only access check
+└── core/             configuration, development-only access gates, auth
+                      settings and CSRF checks
 ```
 
 A request flows **route → service → provider or database → schema**:
@@ -154,6 +163,15 @@ showing cards and map markers. The map code (MapLibre) loads only when needed.
 values, and `POST /api/sessions` validates them and stores them in PostgreSQL.
 In production builds the journal shows an information page only.
 
+**Authentication (backend only, development only).** `POST /api/auth/register`
+stores an Argon2id hash and writes a verification link to the local dev outbox.
+`POST /api/auth/verify-email` consumes the single-use token.
+`POST /api/auth/login` sets an HttpOnly `SameSite=Strict` session cookie whose
+SHA-256 hash is stored in `auth_sessions`. Every auth request passes the
+development gate, then configuration validation, then (for `POST`) CSRF
+checks, all before the database is touched. No frontend page calls these
+routes yet.
+
 ## Contracts kept in sync by hand
 
 The frontend types mirror the backend schemas. Change both together:
@@ -171,6 +189,11 @@ The frontend types mirror the backend schemas. Change both together:
 | `OPEN_CHARGE_MAP_TIMEOUT_SECONDS` | backend | No | Provider timeout |
 | `DATABASE_URL` | backend, Alembic | No | PostgreSQL connection |
 | `APP_ENV`, `ENABLE_DEV_SESSION_API` | backend | No | Both must be set to enable the session API |
+| `ENABLE_DEV_AUTH_API` | backend | No | With `APP_ENV=development`, enables `/api/auth/*` locally |
+| `AUTH_APP_ORIGIN` | backend | No | Exact trusted frontend origin (CSRF, verification links, cookie profile) |
+| `AUTH_SESSION_IDLE_DAYS`, `AUTH_SESSION_ABSOLUTE_DAYS` | backend | No | Optional; at most 7 and 30 days |
+| `AUTH_RATE_LIMIT_SECRET` | backend | No | Secret key for rate-limit identifier hashes |
+| `AUTH_EMAIL_ADAPTER` | backend | No | `dev_outbox` (local files) or `memory` (tests); development only |
 | `API_PROXY_TARGET` | Vite dev server | No | Where `/api` goes during development |
 | `VITE_MAP_STYLE_URL` | frontend | **Yes** | Basemap style URL |
 | `VITE_MAPTILER_API_KEY` | frontend | **Yes** | Place search; use a public, origin-restricted key |
