@@ -110,6 +110,13 @@ backend.
 The journal works only when the app is opened from `localhost` with the Vite
 development server. Production builds show an information page instead.
 
+> **Phase 9C note:** the journal API now requires a signed-in, verified user,
+> and the frontend has no sign-in page yet, so the journal page currently gets
+> 401 or 403. Existing records are archived by migration `0003`, not deleted.
+> Back up before migrating, and see
+> [backend/README.md](backend/README.md#charging-session-ownership-phase-9c) for
+> the migration, test-user and claim-tool steps.
+
 ## Running the tests
 
 ```powershell
@@ -180,10 +187,10 @@ python -m venv $env:TEMP\pip-audit-venv
 |---|---|---|
 | `GET` | `/health` | Health check |
 | `GET` | `/api/stations` | Stations around a point (`latitude`, `longitude`, `radius_km`, `limit`) |
-| `POST` | `/api/sessions` | Record a charging session (development only) |
-| `GET` | `/api/sessions` | List sessions, newest first (development only) |
-| `GET` | `/api/sessions/{id}` | Get one session (development only) |
-| `DELETE` | `/api/sessions/{id}` | Delete a session (development only) |
+| `POST` | `/api/sessions` | Record a charging session (signed-in owner, development only) |
+| `GET` | `/api/sessions` | List your sessions, newest first (signed-in, development only) |
+| `GET` | `/api/sessions/{id}` | Get one of your sessions (signed-in, development only) |
+| `DELETE` | `/api/sessions/{id}` | Delete one of your sessions (signed-in, development only) |
 | `POST` | `/api/auth/register`, `/verify-email`, `/resend-verification`, `/login`, `/logout`, `/logout-all` | Authentication foundation (local development only, backend only) |
 | `GET` | `/api/auth/me` | Current user (local development only) |
 
@@ -206,8 +213,10 @@ each folder is for, and where new code belongs.
 - **No user accounts in the app yet.** A backend authentication foundation
   exists (Phase 9B), but it runs only in local development. The frontend does
   not use it, and there is no password recovery or account deletion yet.
-  Journal records are still shared, unauthenticated development data, so the
-  journal is turned off outside local development.
+  Since Phase 9C the journal API requires sign-in and shows each user only
+  their own records. Because the frontend has no sign-in page yet, the journal
+  page cannot save or load records for now. The journal stays turned off
+  outside local development.
 - **Station status is not live availability.** It is what the data provider
   reports and may be incomplete or out of date.
 - **Planner estimates are idealised.** They assume constant charging power. Real

@@ -32,11 +32,12 @@ and where new code belongs. Setup steps and the full API contract are in
   origin-restricted key, for basemap tiles and place-name search.
 - PostgreSQL stores charging sessions. The session API stays switched off
   unless `APP_ENV=development`, `ENABLE_DEV_SESSION_API=true`, and the request
-  comes from the local machine.
+  comes from the local machine. Since Phase 9C every record also belongs to a
+  signed-in, verified user, and all queries are filtered by that owner.
 - A backend authentication foundation exists (Phase 9B: users, server-side
   sessions in HttpOnly cookies, email verification, CSRF checks, rate limits).
-  It is **local-development only**. The frontend does not use it yet, and the
-  journal is not yet owned by users. See
+  It is **local-development only**, and the frontend does not use it yet, so
+  the journal page cannot sign in until frontend authentication is built. See
   [backend/README.md](backend/README.md#authentication-foundation-phase-9b-backend-only).
 
 ## Repository layout
@@ -127,11 +128,14 @@ backend/app/
 │   └── auth.py       /api/auth/* (register, verify, login, logout, me), development only
 ├── services/         business logic and outside calls
 │   ├── open_charge_map.py     calls the provider and normalises stations
-│   ├── charging_sessions.py   create, list, get, delete sessions
+│   ├── charging_sessions.py   owner-scoped create, list, get, delete
+│   ├── legacy_sessions.py     move archived records to a verified user (CLI only)
 │   └── auth/         passwords, tokens, users, verification, sessions,
 │                     rate limits, email adapters, cleanup
 ├── schemas/          Pydantic request/response contracts (the public API shape)
-├── models/           SQLAlchemy tables (charging_sessions; users and auth_* tables)
+├── models/           SQLAlchemy tables (charging_sessions, legacy_charging_sessions,
+│                     users and auth_* tables)
+├── cli/              local operator tools (claim_legacy_sessions), no HTTP
 ├── db/               engine and per-request database session
 └── core/             configuration, development-only access gates, auth
                       settings and CSRF checks
@@ -162,6 +166,15 @@ showing cards and map markers. The map code (MapLibre) loads only when needed.
 `/sessions` with the station's name and ID pre-filled. You enter the measured
 values, and `POST /api/sessions` validates them and stores them in PostgreSQL.
 In production builds the journal shows an information page only.
+
+**Journal ownership (Phase 9C, backend).** Each `/api/sessions` request passes
+these checks in order: the journal gate, the auth gate, an owner-override check,
+CSRF (`POST`/`DELETE`), then the session cookie. After that, the service runs a
+query filtered by both record ID and owner. Another user's record returns the
+same 404 as a missing one. Records that existed before Phase 9C sit in
+`legacy_charging_sessions`, which has no HTTP route. The
+`app.cli.claim_legacy_sessions` tool moves chosen records to a verified user.
+Until the frontend gains sign-in, its journal page receives 401 or 403.
 
 **Authentication (backend only, development only).** `POST /api/auth/register`
 stores an Argon2id hash and writes a verification link to the local dev outbox.

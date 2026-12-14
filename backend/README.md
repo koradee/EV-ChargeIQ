@@ -155,10 +155,11 @@ References reviewed for this integration:
 
 ## PostgreSQL charging sessions (Phase 6A)
 
-This is a **development-only, single-user API**, not private per-user history.
-There is no authentication, ownership, or authorization model. Anyone with local
-access to an enabled API can read and delete all its records. Never publicly
-expose it, put it behind a public tunnel/proxy, or enable it in production.
+This is a **development-only API**. Since Phase 9C every record belongs to one
+signed-in, email-verified user, and each user can see and delete only their own
+records (see [Charging-session ownership](#charging-session-ownership-phase-9c)).
+It is still restricted to local development: never publicly expose it, put it
+behind a public tunnel or proxy, or enable it in production.
 
 ### Windows PostgreSQL setup (no Docker)
 
@@ -214,9 +215,12 @@ Run from `backend/`:
 Alembic loads `backend/.env` without replacing existing process environment values.
 Application imports do not load `.env` or connect to the database. There is no
 `create_all()` or migration execution at import/startup. The initial migration
-`0001_charging_sessions` creates the table, checks, and ordering index. A local
-rollback is `alembic downgrade base` via the same Python command; **it deletes the
-session table and its data**. Back up real development data before downgrading.
+`0001_charging_sessions` creates the table, checks, and ordering index;
+`0002_auth_foundation` adds the authentication tables; and
+`0003_charging_session_ownership` archives unowned records and adds ownership.
+**Back up first** (see [Backup and restore](#backup-and-restore)). Downgrading
+below `0003` is refused while any user-owned record exists, and
+`alembic downgrade base` deletes every table and its data.
 
 SQL generation requires no database or credentials:
 
@@ -234,7 +238,10 @@ Production/staging settings cannot enable the API by setting the flag alone.
 Denied requests do not open a database session. The gate is not authentication;
 it must not be bypassed by a reverse proxy that rewrites public traffic as local.
 Do not expose these routes through the frontend's production `/api` proxy.
-No client-supplied `user_id` is accepted. Unknown request fields are rejected.
+Behind the gate, Phase 9C also requires the authentication API to be enabled, a
+valid session cookie, and CSRF headers on `POST` and `DELETE`. No client-supplied
+`user_id` is accepted: owner fields in the body or query string return 422, and
+unknown request fields are rejected.
 
 ### Model and limits
 
@@ -268,10 +275,14 @@ explicitly rejects it before insertion.
 
 | Request | Result |
 | --- | --- |
-| `POST /api/sessions` | 201 and the recorded session |
-| `GET /api/sessions?limit=20&offset=0` | 200 with `sessions`, `count`, `limit`, `offset` |
-| `GET /api/sessions/{uuid}` | 200 or 404 |
-| `DELETE /api/sessions/{uuid}` | 204 with no body, or 404 |
+| `POST /api/sessions` | 201 and the recorded session (owned by the signed-in user) |
+| `GET /api/sessions?limit=20&offset=0` | 200 with `sessions`, `count`, `limit`, `offset` (your records only) |
+| `GET /api/sessions/{uuid}` | 200, or 404 if it doesn't exist or isn't yours |
+| `DELETE /api/sessions/{uuid}` | 204 with no body, or 404 if it doesn't exist or isn't yours |
+
+Every request needs a signed-in session cookie (otherwise 401
+`not_authenticated`). `POST` and `DELETE` also need `X-EVCIQ-CSRF: 1` (otherwise
+403 `csrf_rejected`). Response bodies are unchanged and never include `user_id`.
 
 `limit` defaults to 20 and accepts 1-100. `offset` defaults to 0 and accepts
 0-100,000. Results sort by charging datetime descending, then creation timestamp
@@ -284,7 +295,9 @@ Create/delete run in transactions; failures roll back and request sessions close
 Database sessions are dependency-injected; pooled connections are reused with
 pre-ping, a five-second connection timeout, and SQL parameter hiding.
 
-Example in PowerShell (manually supplied example data):
+Example in PowerShell (manually supplied example data). First sign in, as
+described in [Authenticated journal requests](#authenticated-journal-requests),
+so that `$s` holds your session cookie and `$h` your CSRF headers:
 
 ```powershell
 $sessionBody = @{
@@ -296,15 +309,16 @@ $sessionBody = @{
   total_cost_inr = '480.25'
   notes = 'Manually recorded from my receipt'
 } | ConvertTo-Json
-$recordedSession = Invoke-RestMethod 'http://127.0.0.1:8000/api/sessions' -Method Post -ContentType 'application/json' -Body $sessionBody
-Invoke-RestMethod 'http://127.0.0.1:8000/api/sessions?limit=20&offset=0'
-Invoke-RestMethod "http://127.0.0.1:8000/api/sessions/$($recordedSession.id)"
+$recordedSession = Invoke-RestMethod 'http://localhost:8000/api/sessions' -Method Post -ContentType 'application/json' -Body $sessionBody -Headers $h -WebSession $s
+Invoke-RestMethod 'http://localhost:8000/api/sessions?limit=20&offset=0' -WebSession $s
+Invoke-RestMethod "http://localhost:8000/api/sessions/$($recordedSession.id)" -WebSession $s
 # Deletes the session just created:
-Invoke-RestMethod "http://127.0.0.1:8000/api/sessions/$($recordedSession.id)" -Method Delete
+Invoke-RestMethod "http://localhost:8000/api/sessions/$($recordedSession.id)" -Method Delete -Headers $h -WebSession $s
 ```
 
 These are manual records, not verified charger transactions or station
-availability. No station details or user identities are inferred.
+availability. No station details are inferred; the owner is always the
+signed-in user.
 
 ### Session tests and verification status
 
@@ -345,11 +359,11 @@ References: [SQLAlchemy PostgreSQL/psycopg](https://docs.sqlalchemy.org/en/20/di
 
 ## Authentication foundation (Phase 9B, backend only)
 
-> **Status:** backend foundation only. The frontend is **not** integrated, the
-> charging journal is **not** owned by users yet (Phase 9C), and public
+> **Status:** backend only. The frontend is **not** integrated, and public
 > authentication stays **disabled**: every `/api/auth/*` route works only in
-> explicitly enabled local development. This is not finished multi-user
-> functionality.
+> explicitly enabled local development. Since Phase 9C the charging journal is
+> owned by users (see below), but there is still no sign-in page, so this is
+> not finished multi-user functionality.
 
 ### Architecture
 
@@ -617,7 +631,8 @@ Set-Location backend
 
 ### Remaining limitations
 
-- No frontend pages, and the journal is not yet tied to users (Phase 9C).
+- No frontend pages. The journal API requires sign-in (Phase 9C), but the
+  frontend cannot sign in yet.
 - No password recovery and no account deletion. Both are required before
   public launch. `password_reset` is only a reserved token purpose.
 - No production email provider. Production configuration refuses to start
@@ -630,3 +645,229 @@ Set-Location backend
 - Fixed-window rate limits allow boundary bursts. The account-throttle
   denial-of-service risk is described above.
 - No MFA, social login or admin tooling.
+
+## Charging-session ownership (Phase 9C)
+
+> **Status:** backend only, local development only. Every journal record now
+> belongs to a signed-in, verified user. **The existing frontend journal page
+> cannot work until sign-in is added to the frontend**: it sends no session
+> cookie or CSRF header, so its requests get 401 or 403. This is expected, and
+> authentication was not weakened to keep the old page working. Public
+> deployment remains disabled.
+
+### Ownership model
+
+- `charging_sessions.user_id` is a `NOT NULL` UUID foreign key to `users.id`
+  with `ON DELETE RESTRICT`. A user who still has journal records cannot be
+  deleted by accident. The future account-deletion flow must remove or export
+  those records explicitly.
+- The owner always comes from the authenticated session. Owner fields such as
+  `user_id`, `owner_id` or `userId` are rejected with 422 in the JSON body and
+  the query string. Identity headers such as `X-User-Id` are ignored.
+- Every query filters by owner inside PostgreSQL. Records are never loaded first
+  and checked afterwards.
+  - Lists use `WHERE user_id = :me`, newest first, with the same pagination as
+    before.
+  - Reads use `WHERE id = :id AND user_id = :me`.
+  - Deletes are one atomic `DELETE ... WHERE id = :id AND user_id = :me
+    RETURNING id`.
+- Another user's record returns the same 404 body as a record that does not
+  exist. Station names, notes and amounts never appear in that response.
+- `ix_sessions_owner_newest (user_id, charged_at, created_at, id)` serves owner
+  lists. It replaces the old `ix_sessions_newest`.
+- Request and response schemas are unchanged, and `user_id` is never returned.
+
+### Authorization rules (every `/api/sessions` route)
+
+Checked in this order; the first four steps never touch the database:
+
+1. Journal development gate, the same as before (`APP_ENV=development`,
+   `ENABLE_DEV_SESSION_API=true`, loopback only). Fails with 403
+   `session_api_disabled`.
+2. Auth development gate and configuration (`ENABLE_DEV_AUTH_API=true` and valid
+   auth settings). Fails with 403 `auth_api_disabled` or 503
+   `auth_not_configured`.
+3. Owner override check: `user_id` or `owner_id` in the query string. Fails with
+   422 `owner_not_accepted`.
+4. CSRF, for `POST` and `DELETE`. Requires the `X-EVCIQ-CSRF: 1` header, an exact
+   `Origin` match when one is sent, and `Sec-Fetch-Site: same-origin` when that
+   header is sent. Fails with 403 `csrf_rejected`.
+5. A missing or malformed session cookie returns 401 `not_authenticated`, still
+   without opening a database session.
+6. The session is looked up in PostgreSQL: it must be unexpired and unrevoked,
+   and the user must be verified. Otherwise 401 `not_authenticated`.
+7. The owner-scoped query runs on the same database session.
+
+`tests/test_sessions_access_unit.py` walks every registered route. It fails if
+a journal endpoint lacks any of these dependencies, if a mutation lacks CSRF, or
+if the database could open before authentication. It also proves that this
+check catches a deliberately unprotected route.
+
+### Legacy archive (`legacy_charging_sessions`)
+
+Migration `0003_charging_session_ownership` moves every existing (unowned)
+record into `legacy_charging_sessions`. The archive keeps each record's ID and
+every value unchanged and adds `archived_at`. It has the same types, precision,
+time zones, nullability and check constraints as the original table, and
+**no HTTP route reads it**. Records leave the archive only through the claim
+tool described below.
+
+Upgrade steps, all in one PostgreSQL transaction:
+
+1. Lock `charging_sessions` against concurrent writes.
+2. Create the archive table.
+3. Copy every record.
+4. Verify the copy. A PL/pgSQL check compares counts and every field with
+   `IS DISTINCT FROM`; any difference raises an error and rolls everything back.
+5. Delete the archived rows from `charging_sessions`.
+6. Add `user_id`, its foreign key and the owner index.
+7. Drop the old index.
+
+The upgrade works the same on an empty database.
+
+**Downgrading migration 0003** is refused while `charging_sessions` holds any
+owned record, because private records would otherwise become shared,
+unauthenticated data. The error gives the count and a hint. With no owned
+records, the downgrade copies the archive back exactly, verifies the copy and
+drops the archive. To downgrade a database that has owned records, back it up
+first, then decide explicitly what to export or delete.
+
+### Backup and restore
+
+The `pg_dump` and `pg_restore` tools come with PostgreSQL. Store backups
+**outside the repository**. They contain your journal data, password hashes
+and session data.
+
+```powershell
+$pg = "C:\Program Files\PostgreSQL\18\bin"
+New-Item -ItemType Directory -Force "$env:USERPROFILE\ev-chargeiq-backups" | Out-Null
+$backup = "$env:USERPROFILE\ev-chargeiq-backups\ev_chargeiq-$(Get-Date -Format yyyyMMdd-HHmmss).dump"
+& "$pg\pg_dump.exe" --host 127.0.0.1 --username ev_chargeiq --format=custom --file $backup ev_chargeiq
+& "$pg\pg_restore.exe" --list $backup | Select-String "TABLE DATA"
+```
+
+`pg_dump` prompts for the password. To check a backup, restore it into a
+disposable database whose name ends in `_test` and that holds nothing you need:
+
+```powershell
+& "$pg\pg_restore.exe" --host 127.0.0.1 --username ev_chargeiq --no-owner --no-privileges --single-transaction --exit-on-error --dbname ev_chargeiq_test $backup
+```
+
+If you ever need to roll the real database back to the backup, run the same
+command with `--clean --if-exists --dbname ev_chargeiq`. This replaces the
+current contents.
+
+**Verified during Phase 9C:** your local database (3 legacy records at
+`0001_charging_sessions`) was dumped and restored into the disposable
+`ev_chargeiq_test` database, and the restored rows matched the source exactly
+(same count and MD5 fingerprint). On that copy:
+
+- Migration `0003` archived all 3 records exactly, and `alembic check` was
+  clean.
+- Downgrading to `0002` restored them exactly, and upgrading again archived
+  them exactly again.
+
+The copy and the dump were then removed. The application database was only
+read and was left unchanged at `0001`.
+
+### Migrating your local database (manual)
+
+These steps are not run automatically. From `backend/`:
+
+1. Stop the backend.
+2. Take a backup and check it (see above).
+3. Check the current revision (expected: `0001_charging_sessions`):
+
+   ```powershell
+   ../.venv/Scripts/python.exe -m alembic current
+   ```
+
+4. Preview the SQL without running it:
+
+   ```powershell
+   ../.venv/Scripts/python.exe -m alembic upgrade head --sql
+   ```
+
+5. Apply the migration (`0001` → `0002` → `0003`, in a single transaction):
+
+   ```powershell
+   ../.venv/Scripts/python.exe -m alembic upgrade head
+   ```
+
+6. Confirm the result:
+
+   ```powershell
+   ../.venv/Scripts/python.exe -m alembic current   # 0003_charging_session_ownership (head)
+   ../.venv/Scripts/python.exe -m alembic check     # No new upgrade operations detected.
+   ```
+
+7. Add the auth settings to `backend/.env` (see
+   [Local configuration](#local-configuration)), create your verified user (see
+   below), and claim your archived records with the claim tool if you want them
+   back in your journal.
+
+### Creating a local verified user
+
+There is no sign-up page yet. Start the backend with `AUTH_EMAIL_ADAPTER=dev_outbox`,
+then register, verify and sign in through the API:
+
+```powershell
+$h = @{ "X-EVCIQ-CSRF" = "1"; "Origin" = "http://localhost:5173" }
+$body = '{"email":"you@example.com","password":"a long passphrase you choose"}'
+Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/auth/register -Headers $h -ContentType application/json -Body $body
+$mail = Get-ChildItem .dev-outbox | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Raw
+$token = [regex]::Match($mail, "#token=([A-Za-z0-9_-]{43})").Groups[1].Value
+Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/auth/verify-email -Headers $h -ContentType application/json -Body (@{ token = $token } | ConvertTo-Json)
+```
+
+Use `example.com` addresses for throwaway test users. Delete the outbox files
+afterwards.
+
+### Authenticated journal requests
+
+```powershell
+$s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/auth/login -Headers $h -ContentType application/json -Body $body -WebSession $s
+Invoke-RestMethod -Uri http://localhost:8000/api/sessions -WebSession $s
+```
+
+The REST API examples above then work with `-Headers $h -WebSession $s`. Use
+`http://localhost:8000` rather than `127.0.0.1`, so the cookie set at login is
+sent back.
+
+### Claim tool (archived records → a verified user)
+
+```powershell
+# Dry run (default): reports what would happen and changes nothing.
+../.venv/Scripts/python.exe -m app.cli.claim_legacy_sessions --user you@example.com --all
+# Claim specific records, or all of them, for real:
+../.venv/Scripts/python.exe -m app.cli.claim_legacy_sessions --user you@example.com --ids <uuid> <uuid> --apply
+../.venv/Scripts/python.exe -m app.cli.claim_legacy_sessions --user you@example.com --all --apply
+```
+
+- **Who can receive records:** you must name the user explicitly, by email
+  address or UUID, and the account must be verified. There is no automatic
+  first-user assignment and no HTTP endpoint.
+- **What gets claimed:** either the listed `--ids` or `--all`, never both.
+  - If any listed ID is invalid, or isn't in the archive (unknown or already
+    claimed), the whole claim is refused and nothing changes.
+- **How records move:** in one transaction, under row locks. Each record moves
+  from the archive into `charging_sessions` with the same ID and values, plus
+  `user_id`, and the inserted and deleted rows are cross-checked.
+  - Once claimed, a record has left the archive, so it can't be claimed twice.
+    Concurrent claims cannot both succeed.
+- **Output:** the tool prints the database name, counts, the user's UUID and
+  (on refusal) the IDs you supplied. It never prints station names, notes or
+  amounts.
+- **Exit codes:** 0 for success, 2 for a refused claim or bad arguments, and 3
+  if the database is unavailable.
+
+### Phase 9C tests
+
+| File | What it covers |
+|---|---|
+| `tests/test_sessions_access_unit.py` | No database needed. Route inspection; the journal and auth gates, each on its own; production blocked; 401 before any database access; CSRF on create and delete (missing header, foreign or `null` Origin, Fetch Metadata); owner query parameters rejected |
+| `tests/test_sessions.py` | The existing HTTP contract, validation and transaction tests, now run as an authenticated owner. Also checks owner filters in the generated SQL and forged `user_id` / `owner_id` → 422 |
+| `tests/test_ownership_postgres.py` | Two real verified users: create, list, get and delete isolation; 404 identical to a missing record; nothing leaked in 404s; 401 when unauthenticated, revoked, idle-expired, absolutely expired or unverified; forged owner fields; owner-specific pagination; concurrent creates and deletes; CSRF with real cookies; archive invisible; `RESTRICT` foreign key |
+| `tests/test_migration_0003_postgres.py` | `0001 → 0003` and `0002 → 0003` with records, field by field; empty database; schema (`NOT NULL`, foreign key, indexes, archive precision and time zones); copy check catches tampering; failed upgrade rolls back completely; downgrade refused with owned records; exact restore when allowed; full roundtrip; `alembic check`; the claim tool (dry run, apply only the selection, double claim, unknown, unverified and invalid input, explicit arguments, concurrent claims, records visible to their owner unchanged) |
+| `tests/test_sessions_postgres.py` | The original persistence tests, now run as a signed-in user |
