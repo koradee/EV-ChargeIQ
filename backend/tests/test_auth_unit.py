@@ -35,14 +35,6 @@ MUTATIONS = [
 ALL_ROUTES = [("post", path, body) for path, body in MUTATIONS] + [("get", "/api/auth/me", None)]
 
 
-@pytest.fixture
-def no_database(monkeypatch):
-    engine = MagicMock(side_effect=AssertionError("Database must not be touched"))
-    monkeypatch.setattr(database, "get_engine", engine)
-    yield engine
-    engine.assert_not_called()
-
-
 def local_client(host="localhost", client_host="127.0.0.1"):
     return TestClient(app, base_url=f"http://{host}", client=(client_host, 50000))
 
@@ -326,6 +318,8 @@ def test_outdated_hash_parameters_are_rehashed():
 
 def test_malformed_hash_fails_closed():
     assert passwords.verify_password("anything long enough here", "not-a-hash") == (False, None)
+    # The placeholder hash used by migration/claim test fixtures can never authenticate.
+    assert passwords.verify_password("anything long enough here", "$argon2id$v=19$m=65536,t=3,p=4$placeholder") == (False, None)
 
 
 def test_dummy_verification_runs_real_argon2(monkeypatch):
@@ -459,7 +453,8 @@ def test_outbox_directory_is_git_ignored():
 
 def test_offline_migration_sql_for_auth_tables():
     output = StringIO()
-    command.upgrade(Config("alembic.ini", output_buffer=output), "head", sql=True)
+    # Only the 0002 step: it must not alter charging_sessions (0003 does that).
+    command.upgrade(Config("alembic.ini", output_buffer=output), "0001_charging_sessions:0002_auth_foundation", sql=True)
     sql = output.getvalue()
     for expected in [
         "CREATE TABLE users", "CREATE TABLE auth_sessions", "CREATE TABLE auth_email_tokens",

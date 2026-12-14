@@ -1,19 +1,21 @@
-import os
+"""PostgreSQL integration tests for the charging-session journal.
+
+Since Phase 9C every request is made by a real, verified, signed-in user
+(see tests/auth_helpers.py); ownership and cross-user isolation are covered
+in test_ownership_postgres.py.
+"""
 from datetime import datetime
 from decimal import Decimal
-from uuid import uuid4
 
 import pytest
 from alembic import command
-from alembic.config import Config
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, inspect, text
-from sqlalchemy.engine import make_url
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
-from app.db.session import get_db
-from app.main import app
+from app.db import session as database
+from app.services.auth import rate_limit
+from tests.auth_helpers import make_client, sign_up_and_in
+from tests.conftest import migrate
 
 pytestmark = pytest.mark.postgres
 PAYLOAD = {
@@ -23,45 +25,16 @@ PAYLOAD = {
 
 
 @pytest.fixture
-def postgres(monkeypatch):
-    raw = os.environ.get("TEST_DATABASE_URL")
-    if not raw:
-        pytest.skip("TEST_DATABASE_URL not configured; PostgreSQL integration unverified")
-    url = make_url(raw)
-    if url.drivername not in {"postgresql", "postgresql+psycopg"} or not (url.database or "").endswith("_test"):
-        pytest.fail("TEST_DATABASE_URL must use PostgreSQL and a dedicated database ending in _test")
-    url = url.set(drivername="postgresql+psycopg")
-    schema = "session_test_" + uuid4().hex
-    admin = create_engine(url, hide_parameters=True)
-    engine = None
-    created = False
-    try:
-        with admin.begin() as connection:
-            connection.execute(text(f'CREATE SCHEMA "{schema}"'))
-            created = True
-        engine = create_engine(url, hide_parameters=True, connect_args={"options": f"-csearch_path={schema}"})
-        config = Config("alembic.ini")
-        with engine.begin() as connection:
-            config.attributes["connection"] = connection
-            command.upgrade(config, "head")
-        config.attributes.pop("connection")
-        monkeypatch.setenv("APP_ENV", "development")
-        monkeypatch.setenv("ENABLE_DEV_SESSION_API", "true")
-        def test_db():
-            with Session(engine, expire_on_commit=False) as db:
-                yield db
-        app.dependency_overrides[get_db] = test_db
-        with TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000)) as client:
-            yield client, engine, config
-    finally:
-        app.dependency_overrides.pop(get_db, None)
-        if engine is not None:
-            engine.dispose()
-        if created:
-            # Only this test's random schema is removed, never tables in public.
-            with admin.begin() as connection:
-                connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
-        admin.dispose()
+def postgres(pg_schema, auth_env, monkeypatch):
+    """A migrated random schema in the dedicated *_test database and a signed-in client."""
+    engine, config = pg_schema
+    migrate(engine, config)
+    monkeypatch.setenv("ENABLE_DEV_SESSION_API", "true")
+    monkeypatch.setattr(database, "get_engine", lambda: engine)
+    monkeypatch.setattr(rate_limit, "CLEANUP_PROBABILITY", 0)
+    with make_client() as client:
+        sign_up_and_in(client, auth_env, "journal@example.com")
+        yield client, engine, config
 
 
 def test_postgres_crud_precision_and_timezone(postgres):

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.auth_access import AuthAccess, require_auth_access, require_csrf
 from app.core.auth_config import AuthSettings
 from app.core.clock import utcnow
+from app.core.identity import authenticate_token, presented_session_token, require_session_token
 from app.db.session import get_auth_db
 from app.models.auth import User
 from app.schemas.auth import (
@@ -94,15 +95,16 @@ def clear_session_cookie(response: Response, settings: AuthSettings) -> None:
 
 
 def presented_token(request: Request, settings: AuthSettings) -> str | None:
-    return parse_token(request.cookies.get(settings.cookie.name))
+    return presented_session_token(request, settings)
 
 
-def current_user(request: Request, settings: AuthAccess, db: Database) -> User:
-    token = presented_token(request, settings)
-    user = sessions.authenticate(db, token, utcnow(), settings) if token else None
-    if user is None:
-        raise api_error(401, "not_authenticated", "Authentication required.")
-    return user
+def session_token(request: Request, settings: AuthAccess) -> str:
+    """401 for a missing or malformed cookie, before any database access."""
+    return require_session_token(request, settings)
+
+
+def current_user(token: Annotated[str, Depends(session_token)], settings: AuthAccess, db: Database) -> User:
+    return authenticate_token(db, token, settings)
 
 
 CurrentUser = Annotated[User, Depends(current_user)]

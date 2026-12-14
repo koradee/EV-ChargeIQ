@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, Index, Integer, Numeric, String, Uuid, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -18,10 +18,17 @@ class ChargingSession(Base):
         CheckConstraint("total_cost_inr >= 0 AND total_cost_inr < 'Infinity'::numeric", name="ck_sessions_cost"),
         CheckConstraint("isfinite(charged_at)", name="ck_sessions_charged_at"),
         CheckConstraint("isfinite(created_at) AND isfinite(updated_at) AND updated_at >= created_at", name="ck_sessions_timestamps"),
-        Index("ix_sessions_newest", "charged_at", "created_at", "id"),
+        # Owner-scoped newest-first listing (replaces ix_sessions_newest, migration 0003).
+        Index("ix_sessions_owner_newest", "user_id", "charged_at", "created_at", "id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    # Set only from the authenticated identity, never from client input.
+    # RESTRICT: deleting a user with journal records must be handled
+    # explicitly by the future account-deletion flow.
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="RESTRICT", name="fk_sessions_user_id"), nullable=False,
+    )
     station_name: Mapped[str] = mapped_column(String(200), nullable=False)
     external_station_id: Mapped[int | None] = mapped_column(Integer)
     charged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

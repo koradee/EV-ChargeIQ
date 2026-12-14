@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import IntegrityError
@@ -579,23 +580,20 @@ def test_migration_0001_to_0002_preserves_charging_records_and_roundtrips(pg_sch
         connection.execute(text(
             "INSERT INTO charging_sessions (id, station_name, charged_at, energy_kwh, duration_minutes, total_cost_inr)"
             " VALUES (:id, 'Legacy station', '2026-11-01T10:30:00+05:30', 36.125, 80, 480.25)"), {"id": record_id})
-    migrate(engine, config, "head")
+    # The 0002 step alone (0003 archives the records; see test_ownership_postgres.py).
+    migrate(engine, config, "0002_auth_foundation")
     with engine.connect() as connection:
         tables = set(inspect(connection).get_table_names())
         assert {"users", "auth_sessions", "auth_email_tokens", "auth_rate_limits", "charging_sessions"} <= tables
         row = connection.execute(text("SELECT id, energy_kwh, total_cost_inr FROM charging_sessions")).one()
         assert (row.id, row.energy_kwh, row.total_cost_inr) == (record_id, Decimal("36.125"), Decimal("480.25"))
         columns = {c["name"] for c in inspect(connection).get_columns("charging_sessions")}
-        assert "user_id" not in columns  # ownership is Phase 9C
-    with engine.begin() as connection:
-        config.attributes["connection"] = connection
-        command.check(config)
-        config.attributes.pop("connection")
+        assert "user_id" not in columns  # ownership arrives in 0003
     migrate(engine, config, "0001_charging_sessions", downgrade=True)
     with engine.connect() as connection:
         assert "users" not in inspect(connection).get_table_names()
         assert connection.execute(text("SELECT count(*) FROM charging_sessions")).scalar() == 1
-    migrate(engine, config, "head")
+    migrate(engine, config, "0002_auth_foundation")
     assert scalar(engine, "SELECT count(*) FROM charging_sessions") == 1
 
 
@@ -605,7 +603,8 @@ def test_migration_from_empty_database_and_full_roundtrip(pg_schema):
     with engine.begin() as connection:
         config.attributes["connection"] = connection
         command.check(config)
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002_auth_foundation"
+        head = ScriptDirectory.from_config(config).get_current_head()
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == head
         config.attributes.pop("connection")
     migrate(engine, config, "base", downgrade=True)
     with engine.connect() as connection:

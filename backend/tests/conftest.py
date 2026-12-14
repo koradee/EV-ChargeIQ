@@ -1,4 +1,5 @@
 import os
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -26,6 +27,16 @@ def auth_env(monkeypatch):
     MEMORY_SENDER.clear()
     yield MEMORY_SENDER
     MEMORY_SENDER.clear()
+
+
+@pytest.fixture
+def no_database(monkeypatch):
+    """Fail the test if anything asks for the database engine."""
+    from app.db import session as database
+    engine = MagicMock(side_effect=AssertionError("Database must not be touched"))
+    monkeypatch.setattr(database, "get_engine", engine)
+    yield engine
+    engine.assert_not_called()
 
 
 def get_test_database_url():
