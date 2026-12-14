@@ -342,8 +342,10 @@ are locked against duplicate submissions and are never automatically retried.
 Cancellation or a network failure cannot undo a server-side commit: refresh and
 check the list before repeating a save. Form data is kept on failed saves and
 is not persisted in local storage. Error responses never display raw server
-bodies. Records are shared local-development data, not private user history or
-verified charging transactions. There is no editing or authentication.
+bodies. Since Phase 9D the journal requires a signed-in account and shows only
+that account's records (see [Accounts and private journal](#accounts-and-private-journal-phase-9d)).
+Entries are manually reported, not verified charging transactions. There is no
+editing.
 
 Session component/API tests mock HTTP responses and cover list/create/delete,
 confirmation, validation, local time, pagination, failures/retry, disabled access,
@@ -373,13 +375,15 @@ that payment is the driver's reported amount including applicable fees. No
 record is created until **Save session** is explicitly submitted and validated.
 The source notice and prefill clear after a successful save. Opening `/sessions`
 directly without station state, or using **My Sessions** in navigation, opens a
-blank form. A browser history entry may retain its station context; no draft is
-saved to local storage or added to URL parameters.
+blank form. A browser history entry may retain its station context. No draft
+or measured value is saved to browser storage or added to URL parameters; since
+Phase 9D only the public station name and ID may be held for up to 30 minutes
+while you sign in (see [Station handoff](#station-handoff-through-sign-in)).
 
 The station action uses the same local-development check as the sessions page;
 production builds hide the action. The backend guard and disabled-access
 handling are unchanged. The homepage's journal link leads to the informational
-page in production, without fetching shared records or exposing recording controls.
+page in production, without fetching records or exposing recording controls.
 
 Phase 6C verification: 169 frontend tests passed, lint and production build passed;
 backend regression tests passed 129 with 9 PostgreSQL tests skipped because
@@ -392,6 +396,202 @@ station-card mobile overflow checks also passed. Production preview verified
 the absent recording action/form and no session API requests. These checks do
 not establish live PostgreSQL persistence, basemap connectivity, or coverage of
 every browser/device. The existing MapLibre bundle-size warning remains.
+
+## Accounts and private journal (Phase 9D)
+
+> **Status:** local development only. Sign-in, registration and the private
+> journal work with the Vite development server on `localhost` and a backend
+> that has its development-only APIs enabled. Production builds show an
+> "Accounts aren't available here yet" page and make no account requests.
+> Public authentication is **not** available. Password recovery, account
+> deletion and real email delivery are not implemented yet.
+
+### Routes
+
+| Route | What it does |
+|---|---|
+| `/login` | Sign in. Already signed-in visitors go straight to their return path. |
+| `/register` | Create an account, then a "Check your email" page. |
+| `/verify-email#token=…` | Confirms the address from the emailed link. |
+| `/sessions` | The private journal. Requires a signed-in, verified account. |
+| `/`, `/stations`, `/planner` | Unchanged and public. They keep working even when accounts are unavailable. |
+
+### How it works
+
+- **No credentials in JavaScript.**
+  - The backend sets an HttpOnly, `SameSite=Strict` session cookie, which the
+    browser sends automatically on same-origin requests
+    (`credentials: "same-origin"`).
+  - The app never reads, stores or logs passwords, cookies or tokens.
+  - The signed-in user's id and email live only in React state.
+- **One shared request helper.** `src/lib/http.ts` handles every API call:
+  - no caching;
+  - `Accept: application/json`;
+  - `X-EVCIQ-CSRF: 1` on every `POST` and `DELETE`;
+  - only the HTTP status, the backend's `detail.code` and `Retry-After` reach
+    the UI; server messages are never shown;
+  - cancelled requests stay cancelled instead of being reported as errors.
+- **Sign-in state.** `features/auth/AuthProvider.tsx` calls
+  `GET /api/auth/me` once at startup; StrictMode's double mount reuses the same
+  request. The outcome becomes one of these states:
+
+  | Outcome | State | What the user sees |
+  |---|---|---|
+  | `401` | signed out | **Sign in** and **Create account** |
+  | `403` | accounts disabled | no sign-up promises |
+  | network error, `503` or malformed reply | unknown | a retry button; never treated as signed out |
+  | production build | unavailable | nothing; no request is made |
+
+  Every sign-in, sign-out and expiry advances an identity counter, so a slow
+  earlier response can never restore a previous user.
+- **Protected routes.** `RequireAuth` renders the journal only for a confirmed
+  user.
+  - While checking, it shows "Checking your sign-in…" and nothing private.
+  - Anonymous visitors are redirected to `/login` with a return path.
+  - After sign-out, visitors go home.
+- **Return paths.** Only `/`, `/stations`, `/planner` and `/sessions` are
+  accepted, by exact match, from router state or `?returnTo=`. Anything else
+  falls back to `/sessions`, which also prevents redirect loops. Rejected
+  examples:
+  - external URLs and `//host`;
+  - backslash and encoded variants;
+  - query strings;
+  - the auth pages themselves.
+- **Login.**
+  - Email (`autocomplete="username"`) and password (`current-password`) fields,
+    with a show/hide toggle. Paste and password managers both work.
+  - Double-submit is prevented.
+  - Wrong passwords and unknown accounts get one generic message.
+  - Unverified accounts get a resend button.
+  - Rate limits show the `Retry-After` wait.
+  - There is no "forgot password" link; recovery comes in Phase 9E.
+- **Registration.**
+  - Fields: email, password and confirmation (`new-password`).
+  - The 15–128 character rule is explained in plain words and counted the same
+    way as the backend (Unicode NFKC). There are no composition rules and no
+    `maxlength` truncation.
+  - Success always shows the same "Check your email" page, which offers a
+    resend, so it never reveals whether an address is already registered.
+  - Passwords are cleared from state after submission.
+- **Email verification.** The token arrives in the URL fragment, which
+  browsers never send to servers. The page:
+  - reads it once and immediately replaces the history entry to remove it;
+  - keeps it only in memory and submits it once (StrictMode-safe);
+  - never renders, stores or logs it;
+  - lets a network failure be retried with the same token while the tab stays
+    open;
+  - offers a new link when the token is rejected as invalid, expired or reused.
+
+  It never signs you in automatically.
+- **Header.**
+  - Signed out: **Sign in** and **Create account**. Create account is hidden
+    between 768 and 1279 px so the navigation stays on one line; it is still
+    in the mobile menu and on the sign-in page.
+  - Signed in: an account menu with the email, **My Sessions**, **Sign out** and
+    **Sign out of all devices**. Escape closes it and returns focus, and a click
+    outside also closes it. It works on desktop and inside the mobile menu.
+  - While the check is loading, a fixed-size placeholder prevents layout shift.
+
+### Private journal
+
+- The page says: "Your charging history is private to your account. Entries
+  are manually reported and are not verified charging transactions." It keeps
+  the local-development notice and shows who is signed in.
+- Create, list, pagination, delete, validation, decimal and date handling are
+  unchanged. `POST` and `DELETE` carry the CSRF header.
+- **401** means the sign-in has expired. The app clears its sign-in state, and
+  you are sent to `/login` with "Your session has ended" and a return path back
+  to the journal.
+- **403** `csrf_rejected` explains the origin problem and keeps your form.
+  Other 403 codes (`session_api_disabled`, `auth_api_disabled`) hide the
+  journal.
+- All private state is keyed by the account id. Switching accounts or signing
+  out unmounts it and aborts in-flight requests, so one user's records can't
+  reappear for another.
+
+### Station handoff through sign-in
+
+**Record a charge here** → (sign in or register if needed) → `/sessions` with
+the station prefilled → you enter the measured values → **Save session**.
+
+- When already signed in, the station travels in React Router state.
+- Because a verification email link may open a new tab, the click also stores
+  a pending station in `localStorage` (`evciq.pendingStation`). It holds only
+  the public station name, its Open Charge Map ID and a timestamp.
+- It is validated on every read: exact keys, sane values, at most 30 minutes
+  old. It is removed once the journal uses it, when it expires, when it is
+  invalid, and on sign-out.
+- Nothing is saved until you submit the form.
+
+### Browser storage rules
+
+| Stored in the browser | Never stored in the browser |
+|---|---|
+| The pending station (public name and ID, at most 30 minutes) | Passwords, session cookies (HttpOnly, unreadable), auth or verification tokens, password hashes, charging records, or the user's identity |
+
+Tests assert these rules.
+
+### Local setup
+
+1. Configure the backend as described in
+   [backend/README.md](../backend/README.md#charging-session-ownership-phase-9c),
+   using a database migrated to `0003` and these settings:
+   - `APP_ENV=development`
+   - `ENABLE_DEV_SESSION_API=true`
+   - `ENABLE_DEV_AUTH_API=true`
+   - `AUTH_APP_ORIGIN=http://localhost:5173`
+   - your own `AUTH_RATE_LIMIT_SECRET`
+   - `AUTH_EMAIL_ADAPTER=dev_outbox`
+2. Run `npm run dev` and open **`http://localhost:5173`**, not
+   `127.0.0.1:5173`. The CSRF check compares the browser's Origin with
+   `AUTH_APP_ORIGIN` exactly.
+3. Register. Then open the newest file in `backend/.dev-outbox/` and open its
+   `http://localhost:5173/verify-email#token=…` link in the same browser.
+4. Sign in. The journal shows only your records.
+
+During development Vite's own dev server adds a CORS header for localhost
+origins. The backend itself grants no CORS.
+
+### Tests
+
+The tests mock `fetch` with a small router (`src/test/api.ts`) and render the
+real routes and provider in StrictMode (`src/test/authFixture.tsx`):
+
+| File | Covers |
+|---|---|
+| `src/lib/http.test.ts` | Request headers, credentials and caching; error codes; `Retry-After`; network, malformed and cancelled requests |
+| `features/auth/lib/authLib.test.ts` | The return-path allowlist (including open-redirect attempts), fragment tokens, password length |
+| `features/auth/api/auth.test.ts` | Endpoint contracts, payload validation, error messages |
+| `features/auth/AuthProvider.test.tsx` | Single startup check under StrictMode, 401/403/network/503, retry, sign-in and sign-out, stale responses, storage |
+| `LoginPage`, `RegisterPage` and `VerifyEmailPage` tests | Autocomplete, visibility toggles, validation, double submit, generic errors, resend, rate limits, redirects, token cleanup, StrictMode |
+| `app/AuthJourney.test.tsx` | Protected redirect, no flash of private content, checking and error states, expiry, sign-out, account switching, station handoff through sign-in and through registration in a new tab, no secrets in storage or the console |
+| `app/layout/AppHeader.test.tsx` | Signed-out, loading, disabled and production states; account menu keyboard and outside-click behavior; sign out everywhere; failed sign-out; mobile menu |
+| `features/sessions/SessionsPage.test.tsx` | All earlier journal tests, plus the CSRF header, 401 and 403 handling, account switching with aborted requests, and pending-station prefill and expiry |
+
+**Live browser check (2026-12-14).** This ran in the built-in browser against a
+real backend and a **disposable** PostgreSQL schema in `ev_chargeiq_test`,
+which was dropped afterwards. The application database was not touched. One
+full pass covered:
+
+- a real coordinate station search;
+- **Record a charge here** → redirect to sign-in, with the pending station
+  stored;
+- registration with validation and focus handling;
+- the dev-outbox link opened in a new tab: one verification request, the token
+  removed from the address bar, history and the DOM;
+- a wrong password, then a successful sign-in;
+- `/sessions` with the station prefilled and the pending data cleared;
+- an explicit save (`201`);
+- a server-side session deletion → redirect with "Your session has ended";
+- a `?returnTo=//evil.example` sign-in landing on `/sessions`;
+- the account menu, including Escape and focus return;
+- sign-out from the mobile menu: the server then returned `401`, and storage
+  was empty.
+
+There was no horizontal overflow at 320, 375, 768, 1024 or 1440 px. The header
+fits on one row at 1024 and 1440 px; at 768 px the four navigation links wrap,
+as they did before Phase 9D. The only console errors were the browser's own
+network log lines for expected `401` responses.
 
 ## Validation commands
 

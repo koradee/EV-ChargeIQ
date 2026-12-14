@@ -34,11 +34,13 @@ and where new code belongs. Setup steps and the full API contract are in
   unless `APP_ENV=development`, `ENABLE_DEV_SESSION_API=true`, and the request
   comes from the local machine. Since Phase 9C every record also belongs to a
   signed-in, verified user, and all queries are filtered by that owner.
-- A backend authentication foundation exists (Phase 9B: users, server-side
-  sessions in HttpOnly cookies, email verification, CSRF checks, rate limits).
-  It is **local-development only**, and the frontend does not use it yet, so
-  the journal page cannot sign in until frontend authentication is built. See
-  [backend/README.md](backend/README.md#authentication-foundation-phase-9b-backend-only).
+- Accounts use server-side sessions in HttpOnly cookies, email verification,
+  CSRF checks and rate limits (backend: Phase 9B). The React app integrates
+  them (Phase 9D): sign-in, registration, verification, and a private journal
+  per account. All of this is **local-development only**; public authentication
+  is not available. See
+  [backend/README.md](backend/README.md#authentication-foundation-phase-9b-backend-only)
+  and [frontend/README.md](frontend/README.md#accounts-and-private-journal-phase-9d).
 
 ## Repository layout
 
@@ -72,16 +74,21 @@ frontend/src/
 ├── main.tsx                 entry point: mounts <App />
 ├── index.css                Tailwind and theme tokens
 ├── app/                     application shell: wires features together
-│   ├── App.tsx              routes: /, /stations, /planner, /sessions
-│   ├── layout/              AppLayout (page frame), AppHeader (navigation)
-│   └── StationSessionJourney.test.tsx   cross-feature journey test
+│   ├── App.tsx              routes (/, /stations, /planner, /login, /register,
+│   │                        /verify-email, protected /sessions) inside <AuthProvider>
+│   ├── layout/              AppLayout (page frame), AppHeader (navigation + account area)
+│   ├── StationSessionJourney.test.tsx   station → journal journey test
+│   └── AuthJourney.test.tsx             sign-in, expiry, sign-out and handoff journeys
 ├── features/                one folder per product area
 │   ├── home/                landing page
 │   ├── stations/            station search, place search, map, station cards
 │   ├── planner/             charging cost and time estimator (runs in the browser)
-│   └── sessions/            charging journal (local development only)
+│   ├── sessions/            private charging journal (local development only)
+│   └── auth/                AuthProvider/useAuth, RequireAuth, account menu,
+│                            login, register and verify-email pages, return-path allowlist
 ├── components/ui/           shared UI primitives (shadcn/ui: Button)
-├── lib/utils.ts             shared helpers (cn: Tailwind class merging)
+├── lib/                     shared helpers: utils.ts (cn), http.ts (same-origin API
+│                            requests with CSRF header), localDevelopment.ts
 └── test/                    test setup, fixtures, and the MapLibre mock
 ```
 
@@ -174,16 +181,21 @@ query filtered by both record ID and owner. Another user's record returns the
 same 404 as a missing one. Records that existed before Phase 9C sit in
 `legacy_charging_sessions`, which has no HTTP route. The
 `app.cli.claim_legacy_sessions` tool moves chosen records to a verified user.
-Until the frontend gains sign-in, its journal page receives 401 or 403.
 
-**Authentication (backend only, development only).** `POST /api/auth/register`
-stores an Argon2id hash and writes a verification link to the local dev outbox.
-`POST /api/auth/verify-email` consumes the single-use token.
-`POST /api/auth/login` sets an HttpOnly `SameSite=Strict` session cookie whose
-SHA-256 hash is stored in `auth_sessions`. Every auth request passes the
-development gate, then configuration validation, then (for `POST`) CSRF
-checks, all before the database is touched. No frontend page calls these
-routes yet.
+**Signing in (Phase 9D, frontend).** `AuthProvider` calls `GET /api/auth/me`
+once at startup and holds the user in memory only. The session itself is an
+HttpOnly cookie that JavaScript never reads.
+
+- `/sessions` is wrapped in `RequireAuth` in `app/App.tsx`. It passes the user
+  to `SessionsPage` as props, so the sessions feature does not import the auth
+  feature.
+- Anonymous visitors go to `/login` with an allowlisted return path.
+- When a journal request returns 401, the session is expired and the user is
+  sent back to sign in.
+- **Record a charge here** carries the station in router state. It also keeps a
+  30-minute pending copy (public name and ID only) in `localStorage`, so the
+  station survives registration and a verification link opened in a new tab.
+  The journal uses and clears that copy, and sign-out clears it too.
 
 ## Contracts kept in sync by hand
 
@@ -223,4 +235,6 @@ public. Never put a secret in it.
 | A helper used by several features | `frontend/src/lib/` |
 | A new API endpoint | `backend/app/api/` (route) + `services/` (logic) + `schemas/` (contract), registered in `main.py` |
 | A new database table or column | `backend/app/models/` + a new Alembic migration |
+| A page that needs a signed-in user | Wrap its route in `RequireAuth` in `app/App.tsx` and pass the user down as props |
+| A new API call from the browser | Use `apiRequest` from `frontend/src/lib/http.ts` (cookie, CSRF header, sanitized errors) |
 | A new outside service | `backend/app/services/`, with its key in `core/config.py` |

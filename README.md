@@ -26,10 +26,14 @@ Built with React, TypeScript, FastAPI and PostgreSQL.
   rupees (₹).
 - Everything runs in the browser. No vehicle or charger data is accessed.
 
-### Charging journal (local development only)
+### Accounts and private charging journal (local development only)
+- Create an account, verify your email address, and sign in. The session lives
+  in a secure HttpOnly cookie; the app never stores passwords or tokens.
+- Your journal is private to your account.
 - Record a completed charge: energy delivered, duration, amount paid and notes.
 - Start a record from any station card with **Record a charge here**. The
-  station's name and ID are filled in for you.
+  station's name and ID are filled in for you, even if you sign in or create
+  an account on the way.
 - Browse records page by page, newest first, and delete entries.
 
 ## Tech stack
@@ -110,12 +114,18 @@ backend.
 The journal works only when the app is opened from `localhost` with the Vite
 development server. Production builds show an information page instead.
 
-> **Phase 9C note:** the journal API now requires a signed-in, verified user,
-> and the frontend has no sign-in page yet, so the journal page currently gets
-> 401 or 403. Existing records are archived by migration `0003`, not deleted.
-> Back up before migrating, and see
+> **Accounts (Phases 9B–9D, local development only):** the journal is private
+> to each signed-in, verified account. Use **Create account**, open the
+> verification link that the backend saves in `backend/.dev-outbox/`, then sign
+> in. Open the app at `http://localhost:5173`, and also enable
+> `ENABLE_DEV_AUTH_API` and the other auth settings.
+>
+> Migration `0003` archives (not deletes) records created before accounts
+> existed. **Back up before migrating.** See
 > [backend/README.md](backend/README.md#charging-session-ownership-phase-9c) for
-> the migration, test-user and claim-tool steps.
+> the backup, migration and claim-tool steps, and
+> [frontend/README.md](frontend/README.md#accounts-and-private-journal-phase-9d)
+> for the sign-in experience.
 
 ## Running the tests
 
@@ -210,13 +220,14 @@ each folder is for, and where new code belongs.
 
 ## Known limitations
 
-- **No user accounts in the app yet.** A backend authentication foundation
-  exists (Phase 9B), but it runs only in local development. The frontend does
-  not use it, and there is no password recovery or account deletion yet.
-  Since Phase 9C the journal API requires sign-in and shows each user only
-  their own records. Because the frontend has no sign-in page yet, the journal
-  page cannot save or load records for now. The journal stays turned off
-  outside local development.
+- **Accounts are local-development only.** Sign-in, registration, email
+  verification and a private journal per account work only in the Vite
+  development build against a backend with its development-only APIs enabled.
+  Verification emails go to a local outbox folder, not a real inbox. Password
+  recovery and account deletion are not built yet (Phase 9E). Production
+  hardening and deployment (proxy, HTTPS cookies, email provider) come later
+  (Phase 9F). Production builds show an information page and make no account
+  requests.
 - **Station status is not live availability.** It is what the data provider
   reports and may be incomplete or out of date.
 - **Planner estimates are idealised.** They assume constant charging power. Real

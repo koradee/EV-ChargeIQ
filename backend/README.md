@@ -359,11 +359,12 @@ References: [SQLAlchemy PostgreSQL/psycopg](https://docs.sqlalchemy.org/en/20/di
 
 ## Authentication foundation (Phase 9B, backend only)
 
-> **Status:** backend only. The frontend is **not** integrated, and public
-> authentication stays **disabled**: every `/api/auth/*` route works only in
-> explicitly enabled local development. Since Phase 9C the charging journal is
-> owned by users (see below), but there is still no sign-in page, so this is
-> not finished multi-user functionality.
+> **Status:** local development only. Since Phase 9D the React app has
+> sign-in, registration, verification and a private journal (see
+> [frontend/README.md](../frontend/README.md#accounts-and-private-journal-phase-9d)).
+> Public authentication stays **disabled**: every `/api/auth/*` route works only
+> in explicitly enabled local development. Password recovery, account deletion
+> and real email delivery are not implemented yet.
 
 ### Architecture
 
@@ -631,8 +632,7 @@ Set-Location backend
 
 ### Remaining limitations
 
-- No frontend pages. The journal API requires sign-in (Phase 9C), but the
-  frontend cannot sign in yet.
+- Frontend pages exist since Phase 9D, but only for local development.
 - No password recovery and no account deletion. Both are required before
   public launch. `password_reset` is only a reserved token purpose.
 - No production email provider. Production configuration refuses to start
@@ -648,11 +648,10 @@ Set-Location backend
 
 ## Charging-session ownership (Phase 9C)
 
-> **Status:** backend only, local development only. Every journal record now
-> belongs to a signed-in, verified user. **The existing frontend journal page
-> cannot work until sign-in is added to the frontend**: it sends no session
-> cookie or CSRF header, so its requests get 401 or 403. This is expected, and
-> authentication was not weakened to keep the old page working. Public
+> **Status:** local development only. Every journal record belongs to a
+> signed-in, verified user. Since Phase 9D the frontend journal signs in and
+> sends the session cookie and CSRF header (before that, it received 401 or
+> 403; authentication was never weakened to keep it working). Public
 > deployment remains disabled.
 
 ### Ownership model
