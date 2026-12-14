@@ -3,7 +3,7 @@ import { Link } from "react-router"
 import type { Station } from "@/features/stations/types"
 import { Button } from "@/components/ui/button"
 import { hasMapCoordinates } from "./mapGeometry"
-import { canRecordSessions } from "@/features/sessions/lib/sessionStation"
+import { canRecordSessions, savePendingStation } from "@/features/sessions/lib/sessionStation"
 
 export default function StationCard({ station, selected = false, onSelect }: { station: Station; selected?: boolean; onSelect?: () => void }) {
   const address = [station.address, station.city, station.country].filter(Boolean).join(", ")
@@ -32,7 +32,7 @@ export default function StationCard({ station, selected = false, onSelect }: { s
       </div>
       <div className="mt-auto pt-6 text-xs leading-relaxed text-slate-400">
         {onSelect && (hasMapCoordinates(station) ? <Button type="button" onClick={onSelect} aria-pressed={selected} aria-label={`Show ${station.name || `Station #${station.id}`} on map`} className="mb-4 min-h-11 bg-teal-300 px-4 text-slate-950 hover:bg-teal-200">{selected ? "Selected on map" : "Show on map"}</Button> : <p className="mb-4">Map location not available</p>)}
-        {canRecordSessions() && <div className="mb-4"><Link to="/sessions" state={{ sessionStation: { station_name: station.name, external_station_id: station.id } }} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-teal-300/30 px-4 py-2 text-sm font-medium text-teal-200 hover:bg-teal-300/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300">Record a charge here</Link><p className="mt-2">For completed charges only · Enabled local development required</p></div>}
+        {canRecordSessions() && <div className="mb-4"><Link to="/sessions" state={{ sessionStation: { station_name: station.name, external_station_id: station.id } }} onClick={() => savePendingStation({ station_name: station.name ?? "", external_station_id: station.id })} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-teal-300/30 px-4 py-2 text-sm font-medium text-teal-200 hover:bg-teal-300/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300">Record a charge here</Link><p className="mt-2">For completed charges only · Sign-in and local development required</p></div>}
         <p>Source: {station.data_source}{station.data_provider ? ` · ${station.data_provider}` : ""}</p>
         {station.data_provider_license && <details className="mt-2"><summary className="cursor-pointer rounded text-slate-300 focus-visible:outline-2 focus-visible:outline-teal-300">Data license</summary><p className="mt-2 whitespace-pre-wrap">{station.data_provider_license}</p></details>}
       </div>

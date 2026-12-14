@@ -7,9 +7,11 @@ import SessionsPage from "@/features/sessions/SessionsPage"
 import HomePage from "@/features/home/HomePage"
 import { stationResponse } from "@/test/stationFixture"
 import { sessionFixture, sessionPage } from "@/test/sessionFixture"
+import { alice } from "@/test/authFixture"
 
 const fetcher = vi.fn()
 beforeEach(() => {
+  localStorage.clear()
   fetcher.mockReset().mockImplementation(async () => Response.json(sessionPage([])))
   vi.stubGlobal("fetch", fetcher)
 })
@@ -20,7 +22,7 @@ function journey(initialEntries: React.ComponentProps<typeof MemoryRouter>["init
     <Link to="/sessions">Open blank form</Link>
     <Routes>
       <Route path="/stations" element={<StationCard station={stationResponse.stations[0]} />} />
-      <Route path="/sessions" element={<SessionsPage />} />
+      <Route path="/sessions" element={<SessionsPage owner={alice} onUnauthorized={vi.fn()} />} />
     </Routes>
   </MemoryRouter>)
 }

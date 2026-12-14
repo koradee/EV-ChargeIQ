@@ -13,7 +13,7 @@ export default function HomePage() {
           <Link to="/planner" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-700 px-5 py-3 text-sm font-semibold transition-colors hover:bg-slate-800 motion-reduce:transition-none"><Route aria-hidden="true" className="size-4" />Charging Planner</Link>
           <Link to="/sessions" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-700 px-5 py-3 text-sm font-semibold transition-colors hover:bg-slate-800 motion-reduce:transition-none"><ClipboardList aria-hidden="true" className="size-4" />Charging Journal</Link>
         </div>
-        <p className="mt-5 text-xs leading-relaxed text-slate-400">The journal is available only in explicitly enabled local development. Records are shared development data, not private account history.</p>
+        <p className="mt-5 text-xs leading-relaxed text-slate-400">The journal is available only in explicitly enabled local development. Sign in to keep a private record of your own charges.</p>
       </div>
       <div className="rounded-3xl border border-teal-300/15 bg-gradient-to-br from-teal-300/10 via-slate-900 to-slate-900 p-6 sm:p-8">
         <div className="flex items-center justify-between gap-4"><BatteryCharging aria-hidden="true" className="size-8 shrink-0 text-teal-300" /><span className="text-xs font-medium tracking-widest text-slate-400">BUILT AROUND YOUR DRIVE</span></div>

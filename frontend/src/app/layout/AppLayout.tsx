@@ -2,13 +2,18 @@ import { useEffect, useRef } from "react"
 import { Outlet, useLocation } from "react-router"
 import AppHeader from "./AppHeader"
 
+const titles: Record<string, string> = {
+  "/stations": "Find Stations", "/planner": "Charging Planner", "/sessions": "My Charging Sessions",
+  "/login": "Sign in", "/register": "Create account", "/verify-email": "Verify email",
+}
+
 export default function AppLayout() {
   const location = useLocation()
   const mainRef = useRef<HTMLElement>(null)
   const previousLocation = useRef(location)
 
   useEffect(() => {
-    const title = location.pathname === "/stations" ? "Find Stations" : location.pathname === "/planner" ? "Charging Planner" : location.pathname === "/sessions" ? "My Charging Sessions" : "Home"
+    const title = titles[location.pathname] ?? "Home"
     document.title = `${title} | EV ChargeIQ`
     if (previousLocation.current !== location) {
       mainRef.current?.focus()

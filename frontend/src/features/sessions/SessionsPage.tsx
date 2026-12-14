@@ -1,31 +1,59 @@
 import { useEffect, useRef, useState } from "react"
 import { useLocation } from "react-router"
-import { ClipboardList, Info, RotateCcw, Trash2 } from "lucide-react"
+import { ClipboardList, Info, Lock, RotateCcw, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import SessionForm from "@/features/sessions/components/SessionForm"
-import { createSession, deleteSession, disabledMessage, listSessions, SessionApiError } from "@/features/sessions/api/sessions"
+import { createSession, deleteSession, disabledMessage, isJournalDisabled, listSessions, SessionApiError } from "@/features/sessions/api/sessions"
 import type { SessionInput, SessionPage } from "@/features/sessions/types"
 import { formatSessionTime } from "@/features/sessions/lib/sessionForm"
-import { canRecordSessions, readSessionStation, type SessionStation } from "@/features/sessions/lib/sessionStation"
+import { canRecordSessions, clearPendingStation, readPendingStation, readSessionStation, type SessionStation } from "@/features/sessions/lib/sessionStation"
 
 const actionClass = "min-h-11 border border-slate-600 bg-slate-900 text-slate-100 hover:bg-slate-800"
 type ListState = { status: "loading" } | { status: "success"; data: SessionPage } | { status: "error"; message: string; disabled: boolean }
 function message(error: unknown) { return error instanceof SessionApiError ? error.message : "Unable to complete the request. Please try again." }
 
-export default function SessionsPage() {
-  const location = useLocation()
-  const localDevelopment = canRecordSessions()
-  const station = readSessionStation(location.state)
-  return <section aria-labelledby="sessions-heading">
+/** The signed-in user whose journal is shown. Supplied by the app's auth guard, never by the client request. */
+export type JournalOwner = { id: string; email: string }
+
+function JournalIntro({ children }: { children?: React.ReactNode }) {
+  return <>
     <p className="text-xs font-semibold tracking-[0.2em] text-teal-300">CHARGING JOURNAL · LOCAL DEVELOPMENT</p>
     <h1 id="sessions-heading" className="mt-4 text-3xl font-semibold tracking-tight sm:text-5xl">My Charging Sessions</h1>
     <p className="mt-5 max-w-2xl text-lg leading-relaxed text-slate-400">Keep a manual record of energy delivered, time spent charging, and what you paid.</p>
-    <div className="my-6 flex gap-3 rounded-xl border border-amber-300/20 bg-amber-300/5 p-4 text-sm leading-relaxed text-amber-100"><Info aria-hidden="true" className="mt-0.5 size-5 shrink-0" /><p>Local development only. Anyone with access to the enabled local API can read or delete these shared records. Entries are manually reported, not verified transactions.</p></div>
-    {localDevelopment ? <LocalSessions key={location.key} station={station} /> : <p className="rounded-2xl border border-white/10 p-6 text-slate-300">Session controls are unavailable here. Use the local Vite development server with a locally configured backend. Production builds do not enable this feature.</p>}
+    {children}
+  </>
+}
+
+/** Shown where the journal cannot work at all (production builds, non-local hosts). Makes no requests. */
+export function SessionsUnavailable() {
+  return <section aria-labelledby="sessions-heading">
+    <JournalIntro />
+    <p className="mt-6 rounded-2xl border border-white/10 p-6 text-slate-300">Session controls are unavailable here. Use the local Vite development server with a locally configured backend. Production builds do not enable this feature.</p>
   </section>
 }
 
-function LocalSessions({ station }: { station: SessionStation | null }) {
+export default function SessionsPage({ owner, onUnauthorized }: { owner: JournalOwner; onUnauthorized: () => void }) {
+  const location = useLocation()
+  const localDevelopment = canRecordSessions()
+  // A station chosen before signing in (possibly in another tab) is used once, for this first visit only.
+  const [pending] = useState(() => ({ key: location.key, station: readPendingStation() }))
+  useEffect(() => { clearPendingStation() }, [])
+  const station = readSessionStation(location.state) ?? (pending.key === location.key ? pending.station : null)
+  if (!localDevelopment) return <SessionsUnavailable />
+  return <section aria-labelledby="sessions-heading">
+    <JournalIntro>
+      <div className="my-6 space-y-3">
+        <div className="flex gap-3 rounded-xl border border-teal-300/20 bg-teal-300/5 p-4 text-sm leading-relaxed text-teal-50"><Lock aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-teal-300" /><p>Your charging history is private to your account. Entries are manually reported and are not verified charging transactions.</p></div>
+        <div className="flex gap-3 rounded-xl border border-amber-300/20 bg-amber-300/5 p-4 text-sm leading-relaxed text-amber-100"><Info aria-hidden="true" className="mt-0.5 size-5 shrink-0" /><p>Local development only. The journal needs the backend's development-only session and authentication APIs and is not publicly deployed.</p></div>
+        <p className="text-sm text-slate-400">Signed in as <span className="break-all font-medium text-slate-200">{owner.email}</span></p>
+      </div>
+    </JournalIntro>
+    {/* Keyed by owner: switching accounts discards every piece of the previous user's state. */}
+    <LocalSessions key={`${owner.id}:${location.key}`} station={station} onUnauthorized={onUnauthorized} />
+  </section>
+}
+
+function LocalSessions({ station, onUnauthorized }: { station: SessionStation | null; onUnauthorized: () => void }) {
   const [query, setQuery] = useState({ offset: 0, revision: 0 })
   const [state, setState] = useState<ListState>({ status: "loading" })
   const [busy, setBusy] = useState(false)
@@ -34,14 +62,19 @@ function LocalSessions({ station }: { station: SessionStation | null }) {
   const mutation = useRef<AbortController | null>(null)
   const read = useRef<AbortController | null>(null)
   const resultsHeading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => () => { mutation.current?.abort() }, [])
+  const unauthorized = useRef(onUnauthorized)
+  useEffect(() => { unauthorized.current = onUnauthorized }, [onUnauthorized])
+  // Unmounting (sign-out, account switch, navigation) aborts every request so no late response can render.
+  useEffect(() => () => { mutation.current?.abort(); read.current?.abort() }, [])
   useEffect(() => {
     const controller = new AbortController()
     read.current = controller
     void listSessions(query.offset, controller.signal).then(data => {
       if (!controller.signal.aborted) setState({ status: "success", data })
     }).catch(error => {
-      if (!controller.signal.aborted) setState({ status: "error", message: message(error), disabled: error instanceof SessionApiError && error.status === 403 })
+      if (controller.signal.aborted) return
+      if (error instanceof SessionApiError && error.status === 401) { unauthorized.current(); return }
+      setState({ status: "error", message: message(error), disabled: isJournalDisabled(error) })
     })
     return () => controller.abort()
   }, [query])
@@ -66,8 +99,9 @@ function LocalSessions({ station }: { station: SessionStation | null }) {
       return true
     } catch (error) {
       if (!controller.signal.aborted) {
+        if (error instanceof SessionApiError && error.status === 401) { unauthorized.current(); return false }
         setFailure(message(error))
-        if (error instanceof SessionApiError && error.status === 403) setState({ status: "error", message: disabledMessage, disabled: true })
+        if (isJournalDisabled(error)) setState({ status: "error", message: disabledMessage, disabled: true })
         else if (error instanceof SessionApiError && error.status === 404) refresh(offset)
       }
       return false
