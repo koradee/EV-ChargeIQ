@@ -155,3 +155,22 @@ it.each(["password_changed", "account_deleted"] as const)("ends the session afte
   await act(async () => slowRecheck.resolve(json(meResponse(alice))))
   expect(state()).toBe(`anonymous:${reason}`)
 })
+
+it("offers accounts in a production build only when explicitly enabled (the backend still decides access)", async () => {
+  vi.stubEnv("DEV", false)
+  vi.stubEnv("VITE_ACCOUNTS_ENABLED", "true")
+  const api = stubApi(() => apiError(403, "auth_api_disabled"))
+  mount()
+  await waitFor(() => expect(state()).toBe("disabled"))
+  expect(api.of("GET", "/api/auth/me")).toHaveLength(1)
+})
+
+it.each([undefined, "", "false", "TRUE", "1"])("keeps accounts off in a production build unless the flag is exactly \"true\" (%s)", value => {
+  vi.stubEnv("DEV", false)
+  if (value !== undefined) vi.stubEnv("VITE_ACCOUNTS_ENABLED", value)
+  const api = stubApi(() => json(meResponse(alice)))
+  mount()
+  expect(state()).toBe("unavailable")
+  expect(api.calls).toEqual([])
+})
+

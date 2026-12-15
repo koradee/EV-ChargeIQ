@@ -1,19 +1,47 @@
-# Render with: envsubst '${BACKEND_UPSTREAM}' < nginx.conf.template > default.conf
+# Render with: envsubst '${BACKEND_UPSTREAM} ${MAP_ORIGIN}' < nginx.conf.template > default.conf
 # BACKEND_UPSTREAM is a server-side URL, e.g. http://backend:8000 (no trailing slash).
+# MAP_ORIGIN is the origin of the map/geocoding provider, e.g. https://api.maptiler.com
+# (must match VITE_MAP_STYLE_URL and the MapTiler geocoding API).
+#
+# This file is included inside nginx's http {} block (conf.d), so `map` is valid here.
+# HSTS is sent only on HTTPS. If TLS terminates in front of nginx instead, replace
+# $scheme with $http_x_forwarded_proto from that trusted edge only.
+map $scheme $evciq_hsts {
+    https   "max-age=31536000";
+    default "";
+}
+
 server {
     listen 80;
     root /usr/share/nginx/html;
     index index.html;
+    server_tokens off;
 
     location /api/ {
         proxy_pass ${BACKEND_UPSTREAM};
-        proxy_set_header Host $proxy_host;
+        # The backend checks Host against AUTH_APP_ORIGIN in production, and trusts
+        # X-Forwarded-For/Proto only from addresses in its TRUSTED_PROXIES.
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_ssl_server_name on;
         proxy_ssl_verify on;
         proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+        # The API sets its own security and caching headers.
     }
 
     location / {
         try_files $uri $uri/ /index.html;
+        # Single-page app headers. MapLibre runs its worker from a same-origin file
+        # (blob: kept for its worker fallback), and loads styles, tiles, glyphs,
+        # sprites and geocoding results from MAP_ORIGIN. No inline or eval'd script.
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: ${MAP_ORIGIN}; font-src 'self'; connect-src 'self' ${MAP_ORIGIN}; worker-src 'self' blob:; child-src blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        # Origin-only referrers cross-site: MapTiler's origin-restricted keys still work.
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=(), usb=()" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
+        add_header Strict-Transport-Security $evciq_hsts always;
     }
 }

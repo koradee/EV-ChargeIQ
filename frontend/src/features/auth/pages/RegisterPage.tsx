@@ -38,7 +38,7 @@ export default function RegisterPage() {
             <p className="flex items-center gap-2 font-medium"><MailCheck aria-hidden="true" className="size-4" />Registration received</p>
             <p className="mt-1">If this email address can be registered, we've sent a verification link to it. Open the link to confirm your address, then sign in. The link expires in 24 hours.</p>
           </Notice>
-          <DevOutboxHint />
+          {import.meta.env.DEV && <DevOutboxHint />}
           <div>
             <h2 className="text-sm font-semibold text-slate-200">Didn't get it?</h2>
             <div className="mt-3"><ResendVerification email={sentTo} /></div>

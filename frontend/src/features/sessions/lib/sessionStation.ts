@@ -1,9 +1,9 @@
-import { isLocalDevelopment } from "@/lib/localDevelopment"
+import { accountFeaturesEnabled } from "@/lib/localDevelopment"
 
 export type SessionStation = { station_name: string; external_station_id: number | null }
 
 export function canRecordSessions() {
-  return isLocalDevelopment()
+  return accountFeaturesEnabled()
 }
 
 function validId(id: unknown): number | null {

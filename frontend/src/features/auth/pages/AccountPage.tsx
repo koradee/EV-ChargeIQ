@@ -32,7 +32,7 @@ export default function AccountPage({ user }: { user: AuthUser }) {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
-        <p className="text-xs font-semibold tracking-[0.2em] text-teal-300">ACCOUNT · LOCAL DEVELOPMENT</p>
+        <p className="text-xs font-semibold tracking-[0.2em] text-teal-300">ACCOUNT{import.meta.env.DEV ? " · LOCAL DEVELOPMENT" : ""}</p>
         <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Account settings</h1>
       </div>
       <Section id="account-details" icon={<UserRound aria-hidden="true" className="size-5 text-teal-300" />} title="Your account" description="Signed in with this email address.">

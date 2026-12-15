@@ -53,7 +53,7 @@ export default function ForgotPasswordPage() {
       <AuthCard eyebrow="ACCOUNT" title="Check your email">
         <div className="space-y-5">
           <Notice tone="success"><p className="flex items-center gap-2 font-medium"><MailCheck aria-hidden="true" className="size-4" />Request received</p><p className="mt-1">{GENERIC_SENT}</p></Notice>
-          <DevOutboxHint />
+          {import.meta.env.DEV && <DevOutboxHint />}
           <p className="text-sm text-slate-400">Didn't get it? Wait a minute, then <button type="button" onClick={() => setSent(false)} className="font-medium text-teal-300 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-teal-300">try again</button>.</p>
           <Link to="/login" className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-slate-600 px-4 text-sm font-medium text-slate-100 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-teal-300">Back to sign in</Link>
         </div>

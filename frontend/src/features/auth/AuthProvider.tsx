@@ -4,7 +4,7 @@ import { AuthContext, type AuthContextValue } from "@/features/auth/authContext"
 import { describeAuthError } from "@/features/auth/lib/errors"
 import type { AuthState } from "@/features/auth/types"
 import { ApiError } from "@/lib/http"
-import { isLocalDevelopment } from "@/lib/localDevelopment"
+import { accountFeaturesEnabled } from "@/lib/localDevelopment"
 
 function stateAfterFailedCheck(error: unknown): AuthState {
   if (error instanceof ApiError && error.status === 401) return { status: "anonymous" }
@@ -23,7 +23,7 @@ function stateAfterFailedCheck(error: unknown): AuthState {
  * previous user.
  */
 export default function AuthProvider({ children, onSignedOut }: { children: ReactNode; onSignedOut?: () => void }) {
-  const available = isLocalDevelopment()
+  const available = accountFeaturesEnabled()
   const [state, setState] = useState<AuthState>(available ? { status: "loading" } : { status: "unavailable" })
   const [checkRequest, setCheckRequest] = useState(0)
   const startedCheck = useRef<number | null>(null)

@@ -7,7 +7,7 @@ import { describeAuthError } from "@/features/auth/lib/errors"
 import { readVerificationToken } from "@/features/auth/lib/verificationToken"
 import { AccountsUnavailable, AuthCard, DevOutboxHint, Notice } from "@/features/auth/components/AuthUi"
 import ResendVerification from "@/features/auth/components/ResendVerification"
-import { isLocalDevelopment } from "@/lib/localDevelopment"
+import { accountFeaturesEnabled } from "@/lib/localDevelopment"
 
 type VerifyState =
   | { status: "missing" }
@@ -25,7 +25,7 @@ type VerifyState =
 export default function VerifyEmailPage() {
   const location = useLocation()
   const navigate = useNavigate()
-  const available = isLocalDevelopment()
+  const available = accountFeaturesEnabled()
   // Pure read during the first render; StrictMode's repeated initializer returns the same value.
   const [initialToken] = useState(() => readVerificationToken(location.hash))
   const token = useRef<string | null>(initialToken)
@@ -108,7 +108,7 @@ export default function VerifyEmailPage() {
       description={rejected ? undefined : "To verify your email address, open the link from the email we sent you."}>
       <div className="space-y-5">
         {rejected && <Notice tone="error">{state.message} Request a new link below.</Notice>}
-        <DevOutboxHint />
+        {import.meta.env.DEV && <DevOutboxHint />}
         <div>
           <h2 className="text-sm font-semibold text-slate-200">Need a new link?</h2>
           <div className="mt-3"><ResendVerification /></div>

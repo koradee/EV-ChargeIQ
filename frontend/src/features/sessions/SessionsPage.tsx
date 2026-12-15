@@ -17,7 +17,7 @@ export type JournalOwner = { id: string; email: string }
 
 function JournalIntro({ children }: { children?: React.ReactNode }) {
   return <>
-    <p className="text-xs font-semibold tracking-[0.2em] text-teal-300">CHARGING JOURNAL · LOCAL DEVELOPMENT</p>
+    <p className="text-xs font-semibold tracking-[0.2em] text-teal-300">CHARGING JOURNAL{import.meta.env.DEV ? " · LOCAL DEVELOPMENT" : ""}</p>
     <h1 id="sessions-heading" className="mt-4 text-3xl font-semibold tracking-tight sm:text-5xl">My Charging Sessions</h1>
     <p className="mt-5 max-w-2xl text-lg leading-relaxed text-slate-400">Keep a manual record of energy delivered, time spent charging, and what you paid.</p>
     {children}
@@ -44,7 +44,7 @@ export default function SessionsPage({ owner, onUnauthorized }: { owner: Journal
     <JournalIntro>
       <div className="my-6 space-y-3">
         <div className="flex gap-3 rounded-xl border border-teal-300/20 bg-teal-300/5 p-4 text-sm leading-relaxed text-teal-50"><Lock aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-teal-300" /><p>Your charging history is private to your account. Entries are manually reported and are not verified charging transactions.</p></div>
-        <div className="flex gap-3 rounded-xl border border-amber-300/20 bg-amber-300/5 p-4 text-sm leading-relaxed text-amber-100"><Info aria-hidden="true" className="mt-0.5 size-5 shrink-0" /><p>Local development only. The journal needs the backend's development-only session and authentication APIs and is not publicly deployed.</p></div>
+        {import.meta.env.DEV && <div className="flex gap-3 rounded-xl border border-amber-300/20 bg-amber-300/5 p-4 text-sm leading-relaxed text-amber-100"><Info aria-hidden="true" className="mt-0.5 size-5 shrink-0" /><p>Local development only. The journal needs the backend's development-only session and authentication APIs and is not publicly deployed.</p></div>}
         <p className="text-sm text-slate-400">Signed in as <span className="break-all font-medium text-slate-200">{owner.email}</span></p>
       </div>
     </JournalIntro>
