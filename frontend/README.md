@@ -403,8 +403,10 @@ every browser/device. The existing MapLibre bundle-size warning remains.
 > journal work with the Vite development server on `localhost` and a backend
 > that has its development-only APIs enabled. Production builds show an
 > "Accounts aren't available here yet" page and make no account requests.
-> Public authentication is **not** available. Password recovery, account
-> deletion and real email delivery are not implemented yet.
+> Public authentication is **not** available. Since Phase 9E there is password
+> recovery, password change and account deletion (see
+> [Account lifecycle](#account-lifecycle-phase-9e)). Real email delivery has not
+> been tested with a live provider.
 
 ### Routes
 
@@ -464,7 +466,7 @@ every browser/device. The existing MapLibre bundle-size warning remains.
   - Wrong passwords and unknown accounts get one generic message.
   - Unverified accounts get a resend button.
   - Rate limits show the `Retry-After` wait.
-  - There is no "forgot password" link; recovery comes in Phase 9E.
+  - A **Forgot password?** link leads to `/forgot-password` (Phase 9E).
 - **Registration.**
   - Fields: email, password and confirmation (`new-password`).
   - The 15–128 character rule is explained in plain words and counted the same
@@ -592,6 +594,48 @@ There was no horizontal overflow at 320, 375, 768, 1024 or 1440 px. The header
 fits on one row at 1024 and 1440 px; at 768 px the four navigation links wrap,
 as they did before Phase 9D. The only console errors were the browser's own
 network log lines for expected `401` responses.
+
+## Account lifecycle (Phase 9E)
+
+| Route | What it does |
+|---|---|
+| `/forgot-password` | Takes an email address and always shows the same "Check your email" message, whether or not the address has an account. Explains rate limits; links back to sign-in. |
+| `/reset-password#token=…` | Reads the token once, removes it from the address bar and history straight away, and keeps it only in memory. It is never rendered, stored or logged, and is sent only when you submit. Asks for a new password and confirmation, each with show/hide. A network failure keeps the token so you can retry in the same tab; a rejected link offers a new one. Never signs you in. |
+| `/account` (protected) | Shows your email and verification date. Has three sections: **Change password**, **Sign out of all devices**, and a separate red **Delete account** danger zone. |
+
+- **Change password:** asks for the current password plus a new one and its
+  confirmation. On success, every session is revoked; the app clears all
+  private state and sends you to sign in with "Your password was changed…".
+- **Delete account:** requires your current password and typing `DELETE`; the
+  button stays disabled until both are entered. The page explains that the
+  journal is deleted permanently and that older backups are not affected.
+  Only after the server confirms (204) does the app sign out and show "Your
+  account and its charging history were deleted."
+- **Unknown results:** if the server can't be reached, a change or deletion is
+  never reported as successful. The page says the result is unknown.
+- **Expired or changed sessions:** a 401 or 409 response ends the session and
+  sends you to sign in.
+- **The account menu** links to **Account settings**.
+
+Tests: `PasswordRecovery.test.tsx`, `AccountPage.test.tsx`, and additions to
+the login, provider, API and header tests.
+
+**Live check (2026-12-15).** This ran against a disposable backend and schema
+(`127.0.0.1:5174`, separate from your real localhost session). One pass went:
+
+1. register, verify and sign in;
+2. record a charge;
+3. change the password (a wrong current password was rejected first) and sign
+   in again; the old password was refused;
+4. forgot password, then reset; the token was removed from the address bar
+   and the page;
+5. sign in with the reset password;
+6. delete the account.
+
+A second disposable user's account and record, and a legacy archive row, were
+unchanged afterwards (same SHA-256 digests). There was no horizontal overflow
+on `/account`, `/forgot-password` or `/reset-password` at 320, 375, 768, 1024 or
+1440 px.
 
 ## Validation commands
 

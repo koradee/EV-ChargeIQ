@@ -363,8 +363,10 @@ References: [SQLAlchemy PostgreSQL/psycopg](https://docs.sqlalchemy.org/en/20/di
 > sign-in, registration, verification and a private journal (see
 > [frontend/README.md](../frontend/README.md#accounts-and-private-journal-phase-9d)).
 > Public authentication stays **disabled**: every `/api/auth/*` route works only
-> in explicitly enabled local development. Password recovery, account deletion
-> and real email delivery are not implemented yet.
+> in explicitly enabled local development. Password recovery, password change
+> and account deletion exist since Phase 9E (see
+> [Account lifecycle](#account-lifecycle-and-email-delivery-phase-9e)); real
+> email delivery is implemented but has **not** been tested with a live provider.
 
 ### Architecture
 
@@ -427,7 +429,7 @@ public and unchanged.
 |---|---|---|
 | `users` | `id` UUID PK, `email` (unique, lower-case, ≤254), `password_hash` (must start `$argon2id$`), `email_verified_at` nullable, `created_at`, `updated_at` | |
 | `auth_sessions` | `id` UUID PK, `user_id` → users (CASCADE), `token_hash` 32 bytes unique, `created_at`, `last_seen_at`, `expires_at` | indexes on user, expiry, last-seen |
-| `auth_email_tokens` | `id` UUID PK, `user_id` → users (CASCADE), `purpose` (`email_verification` or reserved `password_reset`), `token_hash` unique, `created_at`, `expires_at`, `consumed_at` nullable | index on (user, purpose) and expiry |
+| `auth_email_tokens` | `id` UUID PK, `user_id` → users (CASCADE), `purpose` (`email_verification` or `password_reset`), `token_hash` unique, `created_at`, `expires_at`, `consumed_at` nullable | index on (user, purpose) and expiry |
 | `auth_rate_limits` | PK (`bucket`, `key_hash`, `window_start`), `request_count` ≥ 0 | cleanup index on `window_start` |
 
 All timestamps are `timestamptz` with `isfinite` checks. The migration does not
@@ -633,10 +635,9 @@ Set-Location backend
 ### Remaining limitations
 
 - Frontend pages exist since Phase 9D, but only for local development.
-- No password recovery and no account deletion. Both are required before
-  public launch. `password_reset` is only a reserved token purpose.
-- No production email provider. Production configuration refuses to start
-  auth at all.
+- Password recovery and account deletion exist since Phase 9E. A production
+  email adapter (Resend) exists but has not been used live, and production
+  configuration still refuses to start auth at all.
 - Emails must be ASCII. Internationalized addresses are rejected for now.
 - Duplicate registrations send no email, so the owner of an unverified
   account must use resend.
@@ -870,3 +871,179 @@ sent back.
 | `tests/test_ownership_postgres.py` | Two real verified users: create, list, get and delete isolation; 404 identical to a missing record; nothing leaked in 404s; 401 when unauthenticated, revoked, idle-expired, absolutely expired or unverified; forged owner fields; owner-specific pagination; concurrent creates and deletes; CSRF with real cookies; archive invisible; `RESTRICT` foreign key |
 | `tests/test_migration_0003_postgres.py` | `0001 → 0003` and `0002 → 0003` with records, field by field; empty database; schema (`NOT NULL`, foreign key, indexes, archive precision and time zones); copy check catches tampering; failed upgrade rolls back completely; downgrade refused with owned records; exact restore when allowed; full roundtrip; `alembic check`; the claim tool (dry run, apply only the selection, double claim, unknown, unverified and invalid input, explicit arguments, concurrent claims, records visible to their owner unchanged) |
 | `tests/test_sessions_postgres.py` | The original persistence tests, now run as a signed-in user |
+
+## Account lifecycle and email delivery (Phase 9E)
+
+> **Status:** local development only, like the rest of authentication. Real
+> email delivery through Resend is implemented and covered by mocked tests,
+> but it has **not** been tested with a live provider account. Public
+> authentication remains disabled.
+
+No database migration was needed: password-reset tokens use the existing
+`auth_email_tokens.purpose = 'password_reset'`, and races are handled with row
+locks (see [Concurrency](#concurrency-and-race-safety)).
+
+### Endpoints
+
+All of these are behind the same gates as the rest of `/api/auth/*`. The order
+is: development-only gate, configuration check, CSRF (`X-EVCIQ-CSRF: 1`, exact
+`Origin`, Fetch Metadata), then a session where needed. Every response carries
+`Cache-Control: no-store`, and errors use the usual
+`{"detail": {"code", "message"}}` shape.
+
+| Method & path | Body | Success | Notable errors |
+|---|---|---|---|
+| `POST /api/auth/forgot-password` | `{email}` | 202, the same generic message whether or not the account exists | 422 `invalid_email`; 429 |
+| `POST /api/auth/reset-password` | `{token, password}` | 200 `{"status": "password_reset"}`. No sign-in follows. | 400 `invalid_reset_token` (unknown, expired, used, wrong purpose or malformed); 422 password policy; 429 |
+| `POST /api/auth/change-password` | `{current_password, new_password}` | 204, and the cookie is cleared | 401; 400 `current_password_incorrect`; 422 policy or `password_unchanged`; 409 `credentials_changed`; 429 |
+| `DELETE /api/auth/account` | `{password, confirmation: "DELETE"}` | 204, and the cookie is cleared | 401; 400 `current_password_incorrect`; 422 `deletion_not_confirmed`; 409 `credentials_changed`; 429 |
+
+Rate limits:
+
+| What | Limit |
+|---|---|
+| Forgot password | 3 per account and 10 per IP, per hour (keyed on the submitted address, so unknown emails are limited the same way) |
+| Reset submissions | 20 per IP per hour |
+| Wrong current password (change) | 5 per user per 15 minutes |
+| Wrong password (deletion) | 5 per user per 15 minutes |
+
+As before, counters are kept in PostgreSQL under HMAC-keyed identifiers.
+
+### Password reset
+
+1. **Request.** `forgot-password` creates a random 32-byte token and stores
+   only its SHA-256 hash. The token is valid for 30 minutes, and any older
+   unused reset token for the account is deleted.
+2. **The link.** It is built from `AUTH_APP_ORIGIN`, never from the request's
+   Host header, and the token sits in the URL fragment:
+   `…/reset-password#token=…`. Browsers never send fragments to servers or
+   in `Referer` headers.
+3. **Pre-check.** `reset-password` first checks the token cheaply, so an
+   invalid token never triggers the expensive hash. It then applies the usual
+   policy (15–128 NFKC characters, blocklist, not the email address) and
+   hashes the new password with Argon2id.
+4. **One transaction.** It locks the user row, consumes the token, sets the
+   new hash, marks the email verified (a reset proves the user controls the
+   address), deletes every session, and deletes every outstanding email
+   token. Concurrent attempts with the same token serialize on the row lock,
+   and only the first succeeds.
+5. **Afterwards.** The user is not signed in. A "your password was changed"
+   notice is sent, with no credentials and no link token in it.
+6. **Purpose separation.** Tokens only work for their own purpose, in both
+   directions: a verification token is rejected as a reset token, and the
+   other way round. Reset tokens and passwords are never logged.
+
+### Change password
+
+- Requires a signed-in, verified user and the current password, checked
+  against the stored hash.
+- The new password must pass the policy and must differ from the current one.
+- On success, every session is revoked, this one included, so the user signs
+  in again with the new password. Any outstanding reset link stops working.
+- A notification email is sent.
+
+### Account deletion
+
+- Requires a signed-in user, the current password, and the typed
+  confirmation `"DELETE"`. Everything happens in **one transaction**:
+  1. Lock the user row and check that the password hash hasn't changed since
+     it was verified.
+  2. Delete the user's own journal records. `charging_sessions.user_id` is
+     `ON DELETE RESTRICT`, so this is explicit.
+  3. Delete the user's sessions and email tokens.
+  4. Delete the user.
+- Any failure rolls everything back. This is tested by injecting a failure
+  after the journal step.
+- Other users' records and the unclaimed `legacy_charging_sessions` archive
+  are never touched. The response clears the cookie.
+- **Backup boundary:** deletion removes data from the live database only.
+  Copies inside database backups made earlier (for example the `pg_dump` files
+  described above) remain until those backups are deleted or expire. A future
+  public deployment needs a documented backup-retention period.
+
+### Concurrency and race safety
+
+- **One lock order.** Every credential change locks the user row first,
+  before any token or session rows, so these transactions cannot deadlock.
+- **Compare-and-set.** Change and delete re-read the password hash under that
+  lock. If it differs from the hash that was verified, they return 409
+  `credentials_changed` instead of overwriting the other change. Tests force
+  this case.
+- **Login re-check.** A session is created only while the hash the login
+  verified is still current: the check runs under a share lock on the user
+  row (`sessions.create(expected_password_hash=…)`). A login that verified the
+  old password therefore cannot outlive a change, reset or deletion.
+- **Journal inserts during deletion.** A journal insert that races a deletion
+  waits on the user row (its foreign-key check). Once the user is gone, the
+  insert fails cleanly with 401 instead of leaving an orphan. This is also
+  tested.
+
+### Email delivery
+
+| Adapter | Use | Allowed in |
+|---|---|---|
+| `memory` | automated tests | development only |
+| `dev_outbox` | manual local testing (files in `backend/.dev-outbox/`) | development only |
+| `resend` | real delivery through Resend's HTTPS API | development, and production once authentication is enabled there |
+
+The Resend adapter (`ResendEmailSender`) posts plain-text messages to
+`https://api.resend.com/emails`, as described in Resend's API reference
+(checked on 2026-12-15). It uses the existing `httpx` client, so no SDK is
+needed.
+
+- **Each request** carries a `Bearer` key, a `User-Agent` (which Resend
+  requires), and a per-message `Idempotency-Key`.
+- **Timeouts:** 10 seconds overall, 5 seconds to connect. Redirects are not
+  followed.
+- **Errors:** any failure becomes a sanitized `EmailDeliveryError`. The API
+  key, message bodies, link tokens and provider responses are never logged.
+  The request still returns its normal generic response.
+- **Configuration:** set `AUTH_EMAIL_ADAPTER=resend`, `AUTH_EMAIL_FROM`
+  (`Name <address>` on your verified domain) and `RESEND_API_KEY`.
+  Configuration is validated without echoing values. Placeholder keys,
+  `example.com` senders and header-injection attempts are rejected.
+- **Timing:** forgot-password, register and resend-verification send their
+  email **after** the response, so provider latency can't reveal whether an
+  account exists.
+
+### Before real email can be used (Phase 9F checklist)
+
+Check these against Resend's current documentation and pricing, which may have
+changed since this was written:
+
+- **Account and domain:** create a Resend account and verify a sending domain.
+  This needs DNS records (SPF/DKIM, and DMARC is recommended). The shared
+  onboarding sender can only deliver to your own address.
+- **Key:** create a send-only API key and store it as a secret outside the
+  repository. Keep the free-tier quota and rate limits in mind; the default
+  was 10 requests per second per team.
+- **Test:** send to an address you control first. Real delivery has **not**
+  been verified in this project.
+
+### Remaining timing and enumeration risks
+
+- **Database timing.** Forgot-password for an existing account still writes a
+  token row, and for an unknown account it writes nothing. The difference is
+  milliseconds, it is throttled per address and per IP, and the email itself
+  is sent after the response.
+- **Login timing.** Login timing for unknown versus existing accounts is
+  evened out with a dummy hash, but it is not constant-time across database
+  lookups.
+- **Throttle lock-out.** Account-based throttles (5 wrong passwords) can still
+  be used to block a user's login for 15 minutes; see the Phase 9B notes.
+
+### Testing locally
+
+Use the dev outbox:
+
+1. Request a reset on `/forgot-password`.
+2. Open the newest file in `backend/.dev-outbox/`.
+3. Open its `/reset-password#token=…` link in the same browser.
+
+Automated tests:
+
+| File | Covers |
+|---|---|
+| `tests/test_account_unit.py` | No database needed. Adapter and production-separation rules, Resend configuration, the request shape with a mocked transport, sanitized provider failures, timeouts, message contents, and the gates, CSRF and authentication on the new endpoints |
+| `tests/test_account_lifecycle_postgres.py` | Generic forgot-password responses, rate limits, older links replaced, provider failure, reset success and session revocation, single use, expiry, purpose separation, policy, concurrent resets, change password (success, every rejection, the throttle, outstanding reset links invalidated), forced concurrent-change detection, the login race, deletion (only that user; other users and the archive untouched; rejections; throttle; rollback; concurrent deletions; insert-during-delete), and no secrets in logs |
+

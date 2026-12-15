@@ -75,7 +75,8 @@ frontend/src/
 ├── index.css                Tailwind and theme tokens
 ├── app/                     application shell: wires features together
 │   ├── App.tsx              routes (/, /stations, /planner, /login, /register,
-│   │                        /verify-email, protected /sessions) inside <AuthProvider>
+│   │                        /verify-email, /forgot-password, /reset-password,
+│   │                        protected /sessions and /account) inside <AuthProvider>
 │   ├── layout/              AppLayout (page frame), AppHeader (navigation + account area)
 │   ├── StationSessionJourney.test.tsx   station → journal journey test
 │   └── AuthJourney.test.tsx             sign-in, expiry, sign-out and handoff journeys
@@ -84,8 +85,9 @@ frontend/src/
 │   ├── stations/            station search, place search, map, station cards
 │   ├── planner/             charging cost and time estimator (runs in the browser)
 │   ├── sessions/            private charging journal (local development only)
-│   └── auth/                AuthProvider/useAuth, RequireAuth, account menu,
-│                            login, register and verify-email pages, return-path allowlist
+│   └── auth/                AuthProvider/useAuth, RequireAuth, account menu, login,
+│                            register, verify, forgot/reset password and account
+│                            settings pages, return-path allowlist
 ├── components/ui/           shared UI primitives (shadcn/ui: Button)
 ├── lib/                     shared helpers: utils.ts (cn), http.ts (same-origin API
 │                            requests with CSRF header), localDevelopment.ts
@@ -197,6 +199,19 @@ HttpOnly cookie that JavaScript never reads.
   station survives registration and a verification link opened in a new tab.
   The journal uses and clears that copy, and sign-out clears it too.
 
+**Account lifecycle (Phase 9E).** Password reset goes `/forgot-password` →
+emailed link `/reset-password#token=…` → new password, after which every
+session is revoked and you sign in again.
+
+- **Change password and deletion** live on `/account`. In the backend, every
+  credential change locks the user row first and compares the password hash
+  before writing (`services/auth/account.py`).
+- **Login** creates a session only while the hash it verified is still current.
+- **Deletion** removes the user's journal, sessions, tokens and account in one
+  transaction.
+- **Email** goes through an adapter: `memory` (tests), `dev_outbox` (local
+  files) or `resend` (HTTPS, not yet used live).
+
 ## Contracts kept in sync by hand
 
 The frontend types mirror the backend schemas. Change both together:
@@ -218,7 +233,8 @@ The frontend types mirror the backend schemas. Change both together:
 | `AUTH_APP_ORIGIN` | backend | No | Exact trusted frontend origin (CSRF, verification links, cookie profile) |
 | `AUTH_SESSION_IDLE_DAYS`, `AUTH_SESSION_ABSOLUTE_DAYS` | backend | No | Optional; at most 7 and 30 days |
 | `AUTH_RATE_LIMIT_SECRET` | backend | No | Secret key for rate-limit identifier hashes |
-| `AUTH_EMAIL_ADAPTER` | backend | No | `dev_outbox` (local files) or `memory` (tests); development only |
+| `AUTH_EMAIL_ADAPTER` | backend | No | `dev_outbox` (local files) or `memory` (tests), development only; or `resend` |
+| `AUTH_EMAIL_FROM`, `RESEND_API_KEY` | backend | No | Sender and secret key for the `resend` adapter only |
 | `API_PROXY_TARGET` | Vite dev server | No | Where `/api` goes during development |
 | `VITE_MAP_STYLE_URL` | frontend | **Yes** | Basemap style URL |
 | `VITE_MAPTILER_API_KEY` | frontend | **Yes** | Place search; use a public, origin-restricted key |

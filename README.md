@@ -30,6 +30,9 @@ Built with React, TypeScript, FastAPI and PostgreSQL.
 - Create an account, verify your email address, and sign in. The session lives
   in a secure HttpOnly cookie; the app never stores passwords or tokens.
 - Your journal is private to your account.
+- Reset a forgotten password from an emailed link, change your password, sign
+  out of every device, or delete your account and its journal from **Account
+  settings**.
 - Record a completed charge: energy delivered, duration, amount paid and notes.
 - Start a record from any station card with **Record a charge here**. The
   station's name and ID are filled in for you, even if you sign in or create
@@ -223,9 +226,10 @@ each folder is for, and where new code belongs.
 - **Accounts are local-development only.** Sign-in, registration, email
   verification and a private journal per account work only in the Vite
   development build against a backend with its development-only APIs enabled.
-  Verification emails go to a local outbox folder, not a real inbox. Password
-  recovery and account deletion are not built yet (Phase 9E). Production
-  hardening and deployment (proxy, HTTPS cookies, email provider) come later
+  Emails go to a local outbox folder, not a real inbox. Password reset,
+  password change and account deletion exist (Phase 9E). A Resend email
+  adapter is built but has not been used with a live account. Production
+  hardening and deployment (proxy, HTTPS cookies, sending domain) come later
   (Phase 9F). Production builds show an information page and make no account
   requests.
 - **Station status is not live availability.** It is what the data provider
