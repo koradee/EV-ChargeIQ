@@ -1,5 +1,5 @@
 import { createContext } from "react"
-import type { AuthState, AuthUser } from "@/features/auth/types"
+import type { AuthState, AuthUser, SignedOutReason } from "@/features/auth/types"
 
 export type AuthContextValue = {
   state: AuthState
@@ -11,6 +11,8 @@ export type AuthContextValue = {
   signOut: (options?: { everywhere?: boolean }) => Promise<void>
   /** Call when a protected request returns 401: the session expired or was revoked. */
   expireSession: () => void
+  /** The server confirmed the session is gone (password changed, account deleted). */
+  endSession: (reason: Extract<SignedOutReason, "password_changed" | "account_deleted">) => void
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

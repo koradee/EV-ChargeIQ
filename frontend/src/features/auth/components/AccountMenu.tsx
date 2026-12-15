@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { Link, NavLink, useNavigate } from "react-router"
-import { ChevronDown, ClipboardList, LogIn, LogOut, MonitorSmartphone, RotateCcw, UserPlus, UserRound } from "lucide-react"
+import { ChevronDown, ClipboardList, LogIn, LogOut, MonitorSmartphone, RotateCcw, Settings, UserPlus, UserRound } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/features/auth/useAuth"
 import { describeAuthError } from "@/features/auth/lib/errors"
@@ -97,6 +97,7 @@ function AccountMenu({ user, onNavigate }: { user: AuthUser; onNavigate?: () => 
         <p className="px-3 py-2 text-xs text-slate-400">Signed in as<span className="mt-0.5 block break-all text-sm font-medium text-slate-100">{user.email}</span></p>
         <div className="my-1 border-t border-white/10" />
         <Link to="/sessions" onClick={() => { setOpen(false); onNavigate?.() }} className={itemClass}><ClipboardList aria-hidden="true" className="size-4" />My Sessions</Link>
+        <Link to="/account" onClick={() => { setOpen(false); onNavigate?.() }} className={itemClass}><Settings aria-hidden="true" className="size-4" />Account settings</Link>
         <button type="button" className={itemClass} disabled={busy !== null} onClick={() => void end(false)}>
           <LogOut aria-hidden="true" className="size-4" />{busy === "one" ? "Signing out…" : "Sign out"}
         </button>

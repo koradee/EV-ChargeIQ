@@ -141,3 +141,17 @@ it("keeps no credentials or user data in browser storage", async () => {
   expect(sessionStorage.length).toBe(0)
   expect(document.cookie).toBe("")
 })
+
+it.each(["password_changed", "account_deleted"] as const)("ends the session after a confirmed %s, clearing pending data and ignoring stale replies", async reason => {
+  const slowRecheck = deferred()
+  let calls = 0
+  stubApi(() => (++calls === 1 ? json(meResponse(alice)) : slowRecheck.promise))
+  const onSignedOut = mount()
+  await waitFor(() => expect(state()).toBe("authenticated:alice@example.com"))
+  act(() => captured.auth!.retry())
+  act(() => captured.auth!.endSession(reason))
+  expect(state()).toBe(`anonymous:${reason}`)
+  expect(onSignedOut).toHaveBeenCalledOnce()
+  await act(async () => slowRecheck.resolve(json(meResponse(alice))))
+  expect(state()).toBe(`anonymous:${reason}`)
+})

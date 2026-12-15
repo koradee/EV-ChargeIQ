@@ -37,7 +37,15 @@ REGISTER_IP = Limit("register_ip", 5, timedelta(hours=1))
 RESEND_ACCOUNT = Limit("resend_account", 3, timedelta(hours=1))
 RESEND_IP = Limit("resend_ip", 10, timedelta(hours=1))
 VERIFY_IP = Limit("verify_ip", 20, timedelta(hours=1))
-ALL_LIMITS = (LOGIN_IP, LOGIN_ACCOUNT_FAILURES, REGISTER_IP, RESEND_ACCOUNT, RESEND_IP, VERIFY_IP)
+FORGOT_ACCOUNT = Limit("forgot_account", 3, timedelta(hours=1))
+FORGOT_IP = Limit("forgot_ip", 10, timedelta(hours=1))
+RESET_IP = Limit("reset_ip", 20, timedelta(hours=1))
+CHANGE_PASSWORD_FAILURES = Limit("change_password_failures", 5, timedelta(minutes=15))
+DELETE_ACCOUNT_FAILURES = Limit("delete_account_failures", 5, timedelta(minutes=15))
+ALL_LIMITS = (
+    LOGIN_IP, LOGIN_ACCOUNT_FAILURES, REGISTER_IP, RESEND_ACCOUNT, RESEND_IP, VERIFY_IP,
+    FORGOT_ACCOUNT, FORGOT_IP, RESET_IP, CHANGE_PASSWORD_FAILURES, DELETE_ACCOUNT_FAILURES,
+)
 LONGEST_WINDOW = max(limit.window for limit in ALL_LIMITS)
 
 

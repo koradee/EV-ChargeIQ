@@ -75,7 +75,11 @@ def not_found() -> HTTPException:
 
 @router.post("", response_model=SessionRead, status_code=201, dependencies=CSRF)
 def create_session(data: SessionCreate, user: JournalUser, db: Database) -> SessionRead:
-    return service.create_session(db, user.id, data)
+    try:
+        return service.create_session(db, user.id, data)
+    except service.OwnerGone:
+        # The account was deleted while this request was in flight.
+        raise HTTPException(401, detail={"code": "not_authenticated", "message": "Authentication required."}) from None
 
 
 @router.get("", response_model=SessionList)

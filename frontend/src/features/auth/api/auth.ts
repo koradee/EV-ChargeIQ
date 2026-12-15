@@ -63,3 +63,21 @@ export async function logout(signal?: AbortSignal): Promise<void> {
 export async function logoutAll(signal?: AbortSignal): Promise<void> {
   await apiRequest("/api/auth/logout-all", { method: "POST", signal })
 }
+
+export async function forgotPassword(email: string, signal?: AbortSignal): Promise<void> {
+  expectStatus(await apiRequest("/api/auth/forgot-password", { method: "POST", body: { email }, signal }), "accepted")
+}
+
+export async function resetPassword(token: string, password: string, signal?: AbortSignal): Promise<void> {
+  expectStatus(await apiRequest("/api/auth/reset-password", { method: "POST", body: { token, password }, signal }), "password_reset")
+}
+
+/** 204 on success; every session (this one included) is revoked by the server. */
+export async function changePassword(currentPassword: string, newPassword: string, signal?: AbortSignal): Promise<void> {
+  await apiRequest("/api/auth/change-password", { method: "POST", body: { current_password: currentPassword, new_password: newPassword }, signal })
+}
+
+/** 204 on success. `confirmation` must be exactly "DELETE". */
+export async function deleteAccount(password: string, confirmation: string, signal?: AbortSignal): Promise<void> {
+  await apiRequest("/api/auth/account", { method: "DELETE", body: { password, confirmation }, signal })
+}

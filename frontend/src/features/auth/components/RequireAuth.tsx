@@ -29,7 +29,8 @@ export default function RequireAuth({ children, unavailable }: { children: (sess
       return <AuthDisabledNotice />
     case "anonymous":
       if (state.reason === "signed_out") return <Navigate to="/" replace />
-      return <Navigate to="/login" replace state={{ from: safeReturnPath(location.pathname), ...(state.reason === "expired" ? { reason: "expired" } : {}) }} />
+      if (state.reason === "account_deleted") return <Navigate to="/login" replace state={{ reason: "account_deleted" }} />
+      return <Navigate to="/login" replace state={{ from: safeReturnPath(location.pathname), ...(state.reason ? { reason: state.reason } : {}) }} />
     case "authenticated":
       return <>{children({ user: state.user, expireSession })}</>
   }

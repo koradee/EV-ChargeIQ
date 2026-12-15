@@ -73,6 +73,15 @@ export default function AuthProvider({ children, onSignedOut }: { children: Reac
     setState({ status: "anonymous", reason: "expired" })
   }, [])
 
-  const value = useMemo<AuthContextValue>(() => ({ state, retry, signIn, signOut, expireSession }), [state, retry, signIn, signOut, expireSession])
+  const endSession = useCallback((reason: "password_changed" | "account_deleted") => {
+    identity.current++
+    signedOut.current?.()
+    setState({ status: "anonymous", reason })
+  }, [])
+
+  const value = useMemo<AuthContextValue>(
+    () => ({ state, retry, signIn, signOut, expireSession, endSession }),
+    [state, retry, signIn, signOut, expireSession, endSession],
+  )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

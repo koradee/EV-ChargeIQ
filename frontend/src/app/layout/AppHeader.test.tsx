@@ -48,6 +48,7 @@ it("opens an account menu with the email, My Sessions and sign-out options; Esca
   const panel = document.getElementById(toggle.getAttribute("aria-controls")!)!
   expect(within(panel).getByText("alice@example.com")).toBeVisible()
   expect(within(panel).getByRole("link", { name: "My Sessions" })).toHaveAttribute("href", "/sessions")
+  expect(within(panel).getByRole("link", { name: "Account settings" })).toHaveAttribute("href", "/account")
   expect(within(panel).getByRole("button", { name: "Sign out" })).toBeVisible()
   expect(within(panel).getByRole("button", { name: "Sign out of all devices" })).toBeVisible()
   await user.tab()

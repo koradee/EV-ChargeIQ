@@ -5,7 +5,7 @@
  * loop) all fall back to the default.
  */
 export const DEFAULT_RETURN_PATH = "/sessions"
-const ALLOWED_RETURN_PATHS = new Set(["/", "/stations", "/planner", "/sessions"])
+const ALLOWED_RETURN_PATHS = new Set(["/", "/stations", "/planner", "/sessions", "/account"])
 
 export function safeReturnPath(value: unknown): string {
   return typeof value === "string" && ALLOWED_RETURN_PATHS.has(value) ? value : DEFAULT_RETURN_PATH
@@ -19,6 +19,10 @@ export function readReturnPath(state: unknown, search: string): string {
   return safeReturnPath(new URLSearchParams(search).get("returnTo"))
 }
 
-export function readRedirectReason(state: unknown): "expired" | null {
-  return state && typeof state === "object" && "reason" in state && state.reason === "expired" ? "expired" : null
+const REDIRECT_REASONS = ["expired", "password_changed", "account_deleted"] as const
+export type RedirectReason = typeof REDIRECT_REASONS[number]
+
+export function readRedirectReason(state: unknown): RedirectReason | null {
+  if (!state || typeof state !== "object" || !("reason" in state)) return null
+  return REDIRECT_REASONS.find(reason => reason === state.reason) ?? null
 }

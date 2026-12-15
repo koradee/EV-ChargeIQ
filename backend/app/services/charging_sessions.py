@@ -8,6 +8,7 @@ owner_id must come from the authenticated identity, never from the client.
 from uuid import UUID
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.charging_session import ChargingSession
@@ -18,12 +19,22 @@ class SessionNotFound(Exception):
     pass
 
 
+class OwnerGone(Exception):
+    """The owner's account was deleted while this request was in flight."""
+
+
 def create_session(db: Session, owner_id: UUID, data: SessionCreate) -> SessionRead:
-    with db.begin():
-        record = ChargingSession(**data.model_dump(), user_id=owner_id)
-        db.add(record)
-        db.flush()
-        result = SessionRead.model_validate(record)
+    try:
+        with db.begin():
+            record = ChargingSession(**data.model_dump(), user_id=owner_id)
+            db.add(record)
+            db.flush()
+            result = SessionRead.model_validate(record)
+    except IntegrityError as error:
+        # Only the owner foreign key can fail here: the account was deleted concurrently.
+        if "fk_sessions_user_id" in str(getattr(error, "orig", "")):
+            raise OwnerGone() from None
+        raise
     return result
 
 

@@ -6,11 +6,14 @@ export type AuthUser = {
   created_at: string
 }
 
+/** Why the user is no longer signed in, when the app knows. */
+export type SignedOutReason = "expired" | "signed_out" | "password_changed" | "account_deleted"
+
 export type AuthState =
   /** Production build or non-local host: accounts are not offered and no request is made. */
   | { status: "unavailable" }
   | { status: "loading" }
-  | { status: "anonymous"; reason?: "expired" | "signed_out" }
+  | { status: "anonymous"; reason?: SignedOutReason }
   | { status: "authenticated"; user: AuthUser }
   /** The backend answered 403 auth_api_disabled. */
   | { status: "disabled" }

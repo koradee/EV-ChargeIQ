@@ -1,25 +1,34 @@
-"""Email delivery abstraction with development-only adapters.
+"""Email delivery: development adapters and a production-capable Resend adapter.
 
 - `memory`: kept in process memory, for automated tests.
 - `dev_outbox`: one file per message in backend/.dev-outbox/ (git-ignored),
   for manual local verification.
+- `resend`: HTTPS POST to Resend's documented email API (no SDK needed; the
+  existing httpx client is enough). Configured by AUTH_EMAIL_FROM and
+  RESEND_API_KEY. Not configured or used live in this phase.
 
-No external provider exists yet, and configuration rejects both adapters
-outside APP_ENV=development. Message bodies (which contain verification
-links) are never logged.
+Configuration rejects the development adapters outside APP_ENV=development.
+Message bodies (which may contain verification or reset links), API keys and
+provider responses are never logged. Delivery failures surface only as a
+sanitized EmailDeliveryError.
 """
 import os
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 from uuid import uuid4
 
-from app.core.auth_config import AuthSettings, VERIFICATION_TOKEN_TTL
+import httpx
+
+from app.core.auth_config import AuthSettings, PASSWORD_RESET_TOKEN_TTL, VERIFICATION_TOKEN_TTL
 from app.core.clock import utcnow
 from app.core.config import ConfigurationError
 
 OUTBOX_DIR = Path(__file__).resolve().parents[3] / ".dev-outbox"
+RESEND_ENDPOINT = "https://api.resend.com/emails"
+RESEND_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+USER_AGENT = "ev-chargeiq/0.1"  # Resend rejects requests without a User-Agent
 
 
 @dataclass(frozen=True)
@@ -27,9 +36,15 @@ class OutgoingEmail:
     to: str
     subject: str
     text: str
+    # Lets the provider de-duplicate an accidental resend of the same message.
+    idempotency_key: str = field(default_factory=lambda: uuid4().hex)
 
-    def __repr__(self) -> str:  # body holds a bearer token
+    def __repr__(self) -> str:  # body may hold a bearer token
         return f"OutgoingEmail(subject={self.subject!r})"
+
+
+class EmailDeliveryError(Exception):
+    """The provider could not accept the message. Never carries secrets or bodies."""
 
 
 class EmailSender(Protocol):
@@ -63,6 +78,33 @@ class DevOutboxEmailSender:
             handle.write(content)
 
 
+class ResendEmailSender:
+    """Sends through Resend (https://resend.com/docs/api-reference/emails/send-email)."""
+
+    def __init__(self, api_key: str, sender: str, transport: httpx.BaseTransport | None = None) -> None:
+        self._api_key = api_key
+        self.sender = sender
+        self._transport = transport
+
+    def __repr__(self) -> str:  # never print the key
+        return f"ResendEmailSender(sender={self.sender!r})"
+
+    def send(self, message: OutgoingEmail) -> None:
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "User-Agent": USER_AGENT,
+            "Idempotency-Key": message.idempotency_key,
+        }
+        payload = {"from": self.sender, "to": [message.to], "subject": message.subject, "text": message.text}
+        try:
+            with httpx.Client(timeout=RESEND_TIMEOUT, transport=self._transport, follow_redirects=False) as client:
+                response = client.post(RESEND_ENDPOINT, json=payload, headers=headers)
+        except httpx.HTTPError:
+            raise EmailDeliveryError("The email provider could not be reached.") from None
+        if not 200 <= response.status_code < 300:
+            raise EmailDeliveryError(f"The email provider rejected the message (HTTP {response.status_code}).")
+
+
 MEMORY_SENDER = MemoryEmailSender()
 
 
@@ -71,7 +113,13 @@ def get_email_sender(settings: AuthSettings) -> EmailSender:
         return MEMORY_SENDER
     if settings.email_adapter == "dev_outbox":
         return DevOutboxEmailSender(OUTBOX_DIR)
+    if settings.email_adapter == "resend" and settings.resend_api_key and settings.email_from:
+        return ResendEmailSender(settings.resend_api_key, settings.email_from)
     raise ConfigurationError("Authentication email adapter is invalid.")
+
+
+def _minutes(ttl) -> int:
+    return int(ttl.total_seconds() // 60)
 
 
 def verification_email(settings: AuthSettings, to: str, token: str) -> OutgoingEmail:
@@ -87,3 +135,24 @@ def verification_email(settings: AuthSettings, to: str, token: str) -> OutgoingE
         "If you did not create an account, you can ignore this message."
     )
     return OutgoingEmail(to=to, subject="Confirm your EV ChargeIQ email address", text=text)
+
+
+def password_reset_email(settings: AuthSettings, to: str, token: str) -> OutgoingEmail:
+    link = f"{settings.app_origin}/reset-password#token={token}"
+    text = (
+        "Someone asked to reset the password for your EV ChargeIQ account.\n\n"
+        f"To choose a new password, open this link:\n\n{link}\n\n"
+        f"The link expires in {_minutes(PASSWORD_RESET_TOKEN_TTL)} minutes and can be used once. "
+        "Resetting your password signs you out everywhere.\n"
+        "If you didn't ask for this, ignore this message: your password stays the same."
+    )
+    return OutgoingEmail(to=to, subject="Reset your EV ChargeIQ password", text=text)
+
+
+def password_changed_email(settings: AuthSettings, to: str) -> OutgoingEmail:
+    text = (
+        "The password for your EV ChargeIQ account was just changed, and every device was signed out.\n\n"
+        "If this was you, there's nothing else to do.\n"
+        f"If it wasn't, reset your password now: {settings.app_origin}/forgot-password"
+    )
+    return OutgoingEmail(to=to, subject="Your EV ChargeIQ password was changed", text=text)

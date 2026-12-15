@@ -31,6 +31,33 @@ class ResendVerificationRequest(_Strict):
     email: str = Field(max_length=MAX_EMAIL_INPUT)
 
 
+class ForgotPasswordRequest(_Strict):
+    email: str = Field(max_length=MAX_EMAIL_INPUT)
+
+
+class ResetPasswordRequest(_Strict):
+    token: str = Field(max_length=128, repr=False)
+    password: str = Field(max_length=MAX_PASSWORD_INPUT, repr=False)
+
+
+class ChangePasswordRequest(_Strict):
+    current_password: str = Field(max_length=MAX_PASSWORD_INPUT, repr=False)
+    new_password: str = Field(max_length=MAX_PASSWORD_INPUT, repr=False)
+
+
+DELETE_CONFIRMATION = "DELETE"
+
+
+class DeleteAccountRequest(_Strict):
+    password: str = Field(max_length=MAX_PASSWORD_INPUT, repr=False)
+    # Must be exactly "DELETE": a deliberate, typed confirmation.
+    confirmation: str = Field(max_length=32)
+
+
+class PasswordResetResponse(BaseModel):
+    status: str = "password_reset"
+
+
 class AcceptedResponse(BaseModel):
     status: str = "accepted"
     message: str

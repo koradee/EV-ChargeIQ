@@ -5,6 +5,7 @@ import AppHeader from "./AppHeader"
 const titles: Record<string, string> = {
   "/stations": "Find Stations", "/planner": "Charging Planner", "/sessions": "My Charging Sessions",
   "/login": "Sign in", "/register": "Create account", "/verify-email": "Verify email",
+  "/forgot-password": "Forgot password", "/reset-password": "Reset password", "/account": "Account settings",
 }
 
 export default function AppLayout() {

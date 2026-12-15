@@ -9,7 +9,7 @@ rate-limit identifiers.
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
 from app.core.auth_access import AuthAccess, require_auth_access, require_csrf
@@ -19,12 +19,15 @@ from app.core.identity import authenticate_token, presented_session_token, requi
 from app.db.session import get_auth_db
 from app.models.auth import User
 from app.schemas.auth import (
-    AcceptedResponse, CurrentUserResponse, LoginRequest, RegisterRequest,
-    ResendVerificationRequest, UserRead, VerifiedResponse, VerifyEmailRequest,
+    DELETE_CONFIRMATION, AcceptedResponse, ChangePasswordRequest, CurrentUserResponse, DeleteAccountRequest,
+    ForgotPasswordRequest, LoginRequest, PasswordResetResponse, RegisterRequest, ResendVerificationRequest,
+    ResetPasswordRequest, UserRead, VerifiedResponse, VerifyEmailRequest,
 )
-from app.services.auth import rate_limit, sessions, users, verification
-from app.services.auth.email import get_email_sender, verification_email
-from app.services.auth.passwords import HashingBusy, PasswordPolicyError, check_policy
+from app.services.auth import account, rate_limit, sessions, users, verification
+from app.services.auth.email import (
+    OutgoingEmail, get_email_sender, password_changed_email, password_reset_email, verification_email,
+)
+from app.services.auth.passwords import HashingBusy, PasswordPolicyError, check_policy, hash_password
 from app.services.auth.tokens import parse_token
 
 logger = logging.getLogger(__name__)
@@ -43,6 +46,7 @@ CSRF = [Depends(require_csrf)]
 
 REGISTER_ACCEPTED = "If this email address can be registered, a verification email has been sent."
 RESEND_ACCEPTED = "If this email address has an unverified account, a new verification email has been sent."
+FORGOT_ACCEPTED = "If an account exists for this email address, a password reset link has been sent."
 
 
 def api_error(status: int, code: str, message: str, headers: dict[str, str] | None = None) -> HTTPException:
@@ -69,12 +73,24 @@ def busy() -> HTTPException:
     return api_error(503, "auth_busy", "Authentication is busy. Try again shortly.", headers={"Retry-After": "5"})
 
 
-def send_verification(settings: AuthSettings, email: str, token: str) -> None:
+def deliver(settings: AuthSettings, message: OutgoingEmail, failure: str) -> None:
     try:
-        get_email_sender(settings).send(verification_email(settings, email, token))
+        get_email_sender(settings).send(message)
     except Exception:
-        # The response stays generic; never log the message or the token.
-        logger.warning("Verification email delivery failed.")
+        # Responses stay generic; never log the message, its link/token or provider details.
+        logger.warning(failure)
+
+
+def send_verification(settings: AuthSettings, email: str, token: str) -> None:
+    deliver(settings, verification_email(settings, email, token), "Verification email delivery failed.")
+
+
+def current_password_incorrect() -> HTTPException:
+    return api_error(400, "current_password_incorrect", "Your current password is incorrect.")
+
+
+def credentials_changed() -> HTTPException:
+    return api_error(409, "credentials_changed", "Your account changed while this request was in progress. Sign in again.")
 
 
 def set_session_cookie(response: Response, settings: AuthSettings, token: str) -> None:
@@ -111,7 +127,7 @@ CurrentUser = Annotated[User, Depends(current_user)]
 
 
 @router.post("/register", status_code=202, response_model=AcceptedResponse, dependencies=CSRF)
-def register(data: RegisterRequest, request: Request, settings: AuthAccess, db: Database) -> AcceptedResponse:
+def register(data: RegisterRequest, request: Request, background: BackgroundTasks, settings: AuthAccess, db: Database) -> AcceptedResponse:
     count(db, settings, rate_limit.REGISTER_IP, client_ip(request))
     try:
         email = users.normalize_email(data.email)
@@ -126,7 +142,8 @@ def register(data: RegisterRequest, request: Request, settings: AuthAccess, db: 
     except HashingBusy:
         raise busy() from None
     if result.verification_token:
-        send_verification(settings, email, result.verification_token)
+        # After the response, so provider latency does not reveal whether the address was new.
+        background.add_task(send_verification, settings, email, result.verification_token)
     return AcceptedResponse(message=REGISTER_ACCEPTED)
 
 
@@ -141,7 +158,7 @@ def verify_email(data: VerifyEmailRequest, request: Request, settings: AuthAcces
 
 @router.post("/resend-verification", status_code=202, response_model=AcceptedResponse, dependencies=CSRF)
 def resend_verification(
-    data: ResendVerificationRequest, request: Request, settings: AuthAccess, db: Database,
+    data: ResendVerificationRequest, request: Request, background: BackgroundTasks, settings: AuthAccess, db: Database,
 ) -> AcceptedResponse:
     count(db, settings, rate_limit.RESEND_IP, client_ip(request))
     try:
@@ -151,7 +168,7 @@ def resend_verification(
     count(db, settings, rate_limit.RESEND_ACCOUNT, email)
     token = verification.resend(db, email, utcnow())
     if token:
-        send_verification(settings, email, token)
+        background.add_task(send_verification, settings, email, token)
     return AcceptedResponse(message=RESEND_ACCEPTED)
 
 
@@ -166,11 +183,12 @@ def login(
     account_key = data.email.strip().lower()
     reserved = count(db, settings, rate_limit.LOGIN_ACCOUNT_FAILURES, account_key)
     try:
-        user = users.verify_credentials(db, data.email, data.password, utcnow())
+        credentials = users.verify_credentials(db, data.email, data.password, utcnow())
     except HashingBusy:
         raise busy() from None
-    if user is None:
+    if credentials is None:
         raise api_error(401, "invalid_credentials", "Email or password is incorrect.")
+    user = credentials.user
     rate_limit.refund(db, reserved)
     if user.email_verified_at is None:
         raise api_error(403, "email_verification_required", "Verify your email address before signing in.")
@@ -179,7 +197,11 @@ def login(
     old_token = presented_token(request, settings)
     if old_token:
         sessions.revoke(db, old_token)
-    token = sessions.create(db, user.id, utcnow(), settings)
+    try:
+        # Only while the password just verified is still the current one.
+        token = sessions.create(db, user.id, utcnow(), settings, expected_password_hash=credentials.password_hash)
+    except sessions.StaleCredentials:
+        raise api_error(401, "invalid_credentials", "Email or password is incorrect.") from None
     set_session_cookie(response, settings, token)
     return CurrentUserResponse(user=UserRead.model_validate(user))
 
@@ -205,3 +227,93 @@ def logout_all(user: CurrentUser, settings: AuthAccess, db: Database) -> Respons
 @router.get("/me", response_model=CurrentUserResponse)
 def me(user: CurrentUser) -> CurrentUserResponse:
     return CurrentUserResponse(user=UserRead.model_validate(user))
+
+
+@router.post("/forgot-password", status_code=202, response_model=AcceptedResponse, dependencies=CSRF)
+def forgot_password(
+    data: ForgotPasswordRequest, request: Request, background: BackgroundTasks, settings: AuthAccess, db: Database,
+) -> AcceptedResponse:
+    count(db, settings, rate_limit.FORGOT_IP, client_ip(request))
+    try:
+        email = users.normalize_email(data.email)
+    except users.InvalidEmail:
+        raise api_error(422, "invalid_email", "Enter a valid email address.") from None
+    # Keyed on the address whether or not an account exists.
+    count(db, settings, rate_limit.FORGOT_ACCOUNT, email)
+    requested = account.request_password_reset(db, email, utcnow())
+    if requested:
+        # Sent after the response, so provider latency does not reveal that the account exists.
+        background.add_task(deliver, settings, password_reset_email(settings, requested.email, requested.token),
+                            "Password reset email delivery failed.")
+    return AcceptedResponse(message=FORGOT_ACCEPTED)
+
+
+def invalid_reset_token() -> HTTPException:
+    return api_error(400, "invalid_reset_token", "This password reset link is invalid, has expired, or was already used.")
+
+
+@router.post("/reset-password", response_model=PasswordResetResponse, dependencies=CSRF)
+def reset_password(
+    data: ResetPasswordRequest, request: Request, background: BackgroundTasks, settings: AuthAccess, db: Database,
+) -> PasswordResetResponse:
+    count(db, settings, rate_limit.RESET_IP, client_ip(request))
+    token = parse_token(data.token)
+    email = account.reset_target(db, token, utcnow()) if token else None
+    if email is None:
+        raise invalid_reset_token()
+    try:
+        check_policy(data.password, email)
+        new_hash = hash_password(data.password)
+    except PasswordPolicyError as error:
+        raise api_error(422, error.code, error.message) from None
+    except HashingBusy:
+        raise busy() from None
+    try:
+        email = account.reset_password(db, token, new_hash, utcnow())
+    except account.InvalidResetToken:
+        raise invalid_reset_token() from None
+    background.add_task(deliver, settings, password_changed_email(settings, email), "Password change notification failed.")
+    # No automatic sign-in: every session was revoked, including any on this browser.
+    return PasswordResetResponse()
+
+
+@router.post("/change-password", status_code=204, dependencies=CSRF)
+def change_password(
+    data: ChangePasswordRequest, user: CurrentUser, background: BackgroundTasks, settings: AuthAccess, db: Database,
+) -> Response:
+    reserved = count(db, settings, rate_limit.CHANGE_PASSWORD_FAILURES, str(user.id))
+    try:
+        email = account.change_password(db, user.id, data.current_password, data.new_password, utcnow())
+    except account.WrongPassword:
+        raise current_password_incorrect() from None
+    except PasswordPolicyError as error:
+        rate_limit.refund(db, reserved)  # the current password was right
+        raise api_error(422, error.code, error.message) from None
+    except account.CredentialsChanged:
+        raise credentials_changed() from None
+    except HashingBusy:
+        raise busy() from None
+    rate_limit.refund(db, reserved)
+    background.add_task(deliver, settings, password_changed_email(settings, email), "Password change notification failed.")
+    # Every session (this one included) was revoked: sign in again with the new password.
+    response = Response(status_code=204)
+    clear_session_cookie(response, settings)
+    return response
+
+
+@router.delete("/account", status_code=204, dependencies=CSRF)
+def delete_account(data: DeleteAccountRequest, user: CurrentUser, settings: AuthAccess, db: Database) -> Response:
+    if data.confirmation != DELETE_CONFIRMATION:
+        raise api_error(422, "deletion_not_confirmed", 'Type "DELETE" to confirm.')
+    count(db, settings, rate_limit.DELETE_ACCOUNT_FAILURES, str(user.id))
+    try:
+        account.delete_account(db, user.id, data.password, utcnow())
+    except account.WrongPassword:
+        raise current_password_incorrect() from None
+    except account.CredentialsChanged:
+        raise credentials_changed() from None
+    except HashingBusy:
+        raise busy() from None
+    response = Response(status_code=204)
+    clear_session_cookie(response, settings)
+    return response

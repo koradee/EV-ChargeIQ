@@ -10,7 +10,7 @@ export type ApiCall = {
   cache?: RequestCache
   signal?: AbortSignal
 }
-type Route = (call: ApiCall) => Response | Promise<Response> | undefined
+type Route = (call: ApiCall) => Response | undefined | Promise<Response | undefined>
 
 /**
  * Stub global fetch with a router. Unmatched requests fail the test loudly

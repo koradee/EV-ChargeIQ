@@ -6,7 +6,8 @@ names, cookie security or which email adapter is allowed. Error messages
 never include environment values.
 """
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import re
 from datetime import timedelta
 from typing import Literal
 from urllib.parse import urlsplit
@@ -17,10 +18,13 @@ from app.core.local_access import LOOPBACK_HOSTS
 DEV_COOKIE_NAME = "evciq_session"
 PRODUCTION_COOKIE_NAME = "__Host-evciq_session"
 VERIFICATION_TOKEN_TTL = timedelta(hours=24)
+PASSWORD_RESET_TOKEN_TTL = timedelta(minutes=30)
 MAX_IDLE_DAYS = 7
 MAX_ABSOLUTE_DAYS = 30
 MIN_RATE_LIMIT_SECRET_LENGTH = 32
 DEVELOPMENT_EMAIL_ADAPTERS = {"dev_outbox", "memory"}
+PRODUCTION_EMAIL_ADAPTERS = {"resend"}
+EMAIL_ADAPTERS = DEVELOPMENT_EMAIL_ADAPTERS | PRODUCTION_EMAIL_ADAPTERS
 PLACEHOLDER_PREFIX = "replace-"
 
 
@@ -42,9 +46,12 @@ class AuthSettings:
     rate_limit_secret: bytes
     email_adapter: str
     cookie: CookieSettings
+    # Only for the "resend" adapter: the sender ("Name <address>") and API key.
+    email_from: str | None = None
+    resend_api_key: str | None = field(default=None, repr=False)
 
-    def __repr__(self) -> str:  # never print the secret
-        return f"AuthSettings(app_origin={self.app_origin!r}, cookie={self.cookie.name!r})"
+    def __repr__(self) -> str:  # never print secrets
+        return f"AuthSettings(app_origin={self.app_origin!r}, cookie={self.cookie.name!r}, email_adapter={self.email_adapter!r})"
 
 
 def normalize_origin(raw: str) -> str:
@@ -91,6 +98,30 @@ def validate_cookie_settings(cookie: CookieSettings) -> None:
         raise ConfigurationError("Authentication cookie configuration is invalid.")
 
 
+_ADDRESS = r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+"
+_SENDER = re.compile(rf"(?:[^<>\r\n\x00]{{1,64}} <{_ADDRESS}>|{_ADDRESS})")
+
+
+def validate_email_adapter(adapter: str, app_env: str | None) -> None:
+    """Development adapters (memory, dev_outbox) never run outside development;
+    production may only use a real provider."""
+    if adapter not in EMAIL_ADAPTERS:
+        raise ConfigurationError("Authentication email adapter is invalid.")
+    if app_env != "development" and adapter not in PRODUCTION_EMAIL_ADAPTERS:
+        raise ConfigurationError("Development email adapters are not allowed here.")
+
+
+def provider_email_settings() -> tuple[str, str]:
+    """Sender and API key for the Resend adapter, validated without echoing values."""
+    sender = os.environ.get("AUTH_EMAIL_FROM", "").strip()
+    key = os.environ.get("RESEND_API_KEY", "").strip()
+    if not _SENDER.fullmatch(sender) or "example.com" in sender.lower():
+        raise ConfigurationError("Production email sender address is invalid.")
+    if len(key) < 10 or key.startswith(PLACEHOLDER_PREFIX) or not key.isascii() or not key.isprintable() or " " in key:
+        raise ConfigurationError("Production email provider key is invalid.")
+    return sender, key
+
+
 def _days(name: str, default: int, maximum: int) -> timedelta:
     raw = os.environ.get(name, str(default)).strip()
     if not raw.isdigit() or not 1 <= int(raw) <= maximum:
@@ -125,10 +156,10 @@ def get_auth_settings() -> AuthSettings:
         raise ConfigurationError("Authentication rate-limit secret is invalid.")
 
     adapter = os.environ.get("AUTH_EMAIL_ADAPTER", "").strip()
-    if adapter not in DEVELOPMENT_EMAIL_ADAPTERS:
-        raise ConfigurationError("Authentication email adapter is invalid.")
-    if adapter in DEVELOPMENT_EMAIL_ADAPTERS and app_env != "development":
-        raise ConfigurationError("Development email adapters are not allowed here.")
+    validate_email_adapter(adapter, app_env)
+    email_from = resend_api_key = None
+    if adapter == "resend":
+        email_from, resend_api_key = provider_email_settings()
 
     return AuthSettings(
         app_origin=origin,
@@ -137,4 +168,6 @@ def get_auth_settings() -> AuthSettings:
         rate_limit_secret=secret.encode("ascii"),
         email_adapter=adapter,
         cookie=cookie_settings_for(origin, app_env),
+        email_from=email_from,
+        resend_api_key=resend_api_key,
     )

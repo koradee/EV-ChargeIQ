@@ -3,7 +3,7 @@ import { apiError, json, noContent, stubApi } from "@/test/api"
 import { alice } from "@/test/authFixture"
 import { ApiError } from "@/lib/http"
 import { describeAuthError } from "@/features/auth/lib/errors"
-import { getCurrentUser, login, logout, logoutAll, register, resendVerification, verifyEmail } from "./auth"
+import { changePassword, deleteAccount, forgotPassword, getCurrentUser, login, logout, logoutAll, register, resendVerification, resetPassword, verifyEmail } from "./auth"
 
 const PASSWORD = "a long passphrase for testing"
 const TOKEN = "T".repeat(43)
@@ -83,4 +83,41 @@ it("flags verification-required, rejected tokens, disabled accounts and field er
   expect(describeAuthError(new ApiError("http", 422, "password_too_common"), "register").field).toBe("password")
   expect(describeAuthError(new ApiError("network"), "login").message).toContain("couldn't reach")
   expect(describeAuthError(new Error("SECRET"), "login").message).not.toContain("SECRET")
+})
+
+it("calls the account-lifecycle endpoints with the backend's contract", async () => {
+  const api = stubApi(call => {
+    if (call.path === "/api/auth/forgot-password") return json({ status: "accepted", message: "generic" }, 202)
+    if (call.path === "/api/auth/reset-password") return json({ status: "password_reset" })
+    return noContent()
+  })
+  await forgotPassword(alice.email)
+  await resetPassword(TOKEN, PASSWORD)
+  await changePassword(PASSWORD, "a different long passphrase")
+  await deleteAccount(PASSWORD, "DELETE")
+  expect(api.calls.map(c => `${c.method} ${c.path}`)).toEqual([
+    "POST /api/auth/forgot-password", "POST /api/auth/reset-password", "POST /api/auth/change-password", "DELETE /api/auth/account",
+  ])
+  expect(api.calls.map(c => c.body)).toEqual([
+    { email: alice.email }, { token: TOKEN, password: PASSWORD },
+    { current_password: PASSWORD, new_password: "a different long passphrase" }, { password: PASSWORD, confirmation: "DELETE" },
+  ])
+  for (const call of api.calls) expect(call.headers["X-EVCIQ-CSRF"]).toBe("1")
+})
+
+it("rejects unexpected success bodies for forgot and reset", async () => {
+  stubApi(() => json({ status: "nope" }))
+  await expect(forgotPassword(alice.email)).rejects.toMatchObject({ kind: "malformed" })
+  await expect(resetPassword(TOKEN, PASSWORD)).rejects.toMatchObject({ kind: "malformed" })
+})
+
+it.each([
+  [new ApiError("http", 400, "invalid_reset_token"), "reset", { tokenRejected: true }],
+  [new ApiError("http", 400, "current_password_incorrect"), "change", { field: "current" }],
+  [new ApiError("http", 422, "password_unchanged"), "change", { field: "password" }],
+  [new ApiError("http", 422, "deletion_not_confirmed"), "delete", { field: "confirmation" }],
+  [new ApiError("http", 409, "credentials_changed"), "change", { signedOut: true }],
+  [new ApiError("http", 401, "not_authenticated"), "delete", { signedOut: true }],
+] as const)("maps lifecycle error %# to the right flag", (error, action, expected) => {
+  expect(describeAuthError(error, action)).toMatchObject(expected)
 })

@@ -27,7 +27,7 @@ async function fillAndSubmit(user = userEvent.setup(), email = alice.email, pass
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
 
-it("offers password-manager-friendly fields, a visibility toggle, and no unimplemented recovery link", async () => {
+it("offers password-manager-friendly fields, a visibility toggle, and a working recovery link", async () => {
   backend(() => json(meResponse(alice)))
   const user = userEvent.setup()
   renderApp("/login")
@@ -42,7 +42,8 @@ it("offers password-manager-friendly fields, a visibility toggle, and no unimple
   expect(screen.getByRole("button", { name: "Hide password" })).toHaveAttribute("aria-pressed", "true")
   await user.click(screen.getByRole("button", { name: "Hide password" }))
   expect(password).toHaveAttribute("type", "password")
-  expect(screen.queryByText(/forgot/i)).not.toBeInTheDocument()
+  // Phase 9E: password recovery exists, so the link leads to a real page.
+  expect(screen.getByRole("link", { name: "Forgot password?" })).toHaveAttribute("href", "/forgot-password")
   expect(screen.getByRole("link", { name: "Create an account" })).toHaveAttribute("href", "/register")
 })
 
@@ -166,4 +167,22 @@ it("does not offer sign-in in a production build", () => {
   expect(within(screen.getByRole("banner")).queryByRole("link", { name: /Sign in/ })).not.toBeInTheDocument()
   expect(api.calls).toEqual([])
   vi.unstubAllEnvs()
+})
+
+it.each([
+  ["password_changed", "Your password was changed and every device was signed out."],
+  ["account_deleted", "Your account and its charging history were deleted."],
+])("explains why the user was signed out (%s)", async (reason, text) => {
+  backend(() => json(meResponse(alice)))
+  renderApp({ pathname: "/login", state: { reason } })
+  expect(await screen.findByText(new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))).toBeVisible()
+})
+
+it("navigates from sign-in to the forgot-password page", async () => {
+  backend(() => json(meResponse(alice)))
+  const user = userEvent.setup()
+  renderApp("/login")
+  await user.click(await screen.findByRole("link", { name: "Forgot password?" }))
+  expect(await screen.findByRole("heading", { name: "Forgot your password?" })).toBeVisible()
+  expect(location()).toBe("/forgot-password")
 })

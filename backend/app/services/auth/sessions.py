@@ -19,8 +19,24 @@ TOUCH_INTERVAL = timedelta(minutes=5)  # limits last_seen_at write traffic
 MAX_SESSIONS_PER_USER = 10
 
 
-def create(db: Session, user_id: UUID, now: datetime, settings: AuthSettings) -> str:
-    """Always generate a new token (never adopt a client-supplied one)."""
+class StaleCredentials(Exception):
+    """The password changed or the account was deleted after it was verified."""
+
+
+def create(db: Session, user_id: UUID, now: datetime, settings: AuthSettings, expected_password_hash: str | None = None) -> str:
+    """Always generate a new token (never adopt a client-supplied one).
+
+    With `expected_password_hash` (login), the session is created only if that
+    hash is still the stored one, checked under a share lock on the user row.
+    A concurrent password change or deletion (which takes FOR UPDATE) either
+    finishes first, making this raise StaleCredentials, or waits for this
+    session to commit and then revokes it.
+    """
+    if expected_password_hash is not None:
+        current = db.scalar(select(User.password_hash).where(User.id == user_id).with_for_update(read=True))
+        if current != expected_password_hash:
+            db.rollback()
+            raise StaleCredentials()
     token = new_token()
     db.add(AuthSession(
         user_id=user_id, token_hash=hash_token(token), created_at=now,

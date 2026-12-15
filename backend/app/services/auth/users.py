@@ -24,6 +24,13 @@ class InvalidEmail(Exception):
 
 
 @dataclass(frozen=True)
+class Credentials:
+    user: User
+    # The stored hash that the password was verified against (after any rehash).
+    password_hash: str
+
+
+@dataclass(frozen=True)
 class Registration:
     created: bool
     user_id: UUID | None
@@ -69,7 +76,7 @@ def register(db: Session, email: str, password: str, now: datetime) -> Registrat
     return Registration(created=True, user_id=user_id, verification_token=token)
 
 
-def verify_credentials(db: Session, raw_email: str, password: str, now: datetime) -> User | None:
+def verify_credentials(db: Session, raw_email: str, password: str, now: datetime) -> Credentials | None:
     """Return the user for valid credentials, else None, with similar cost
     for unknown accounts (dummy hash) and wrong passwords."""
     try:
@@ -84,12 +91,15 @@ def verify_credentials(db: Session, raw_email: str, password: str, now: datetime
     valid, replacement = passwords.verify_password(password, user.password_hash)
     if not valid:
         return None
+    verified = user.password_hash
     if replacement is not None:
         # Optimistic: only replace the exact hash that was verified.
-        db.execute(
+        result = db.execute(
             update(User)
             .where(User.id == user.id, User.password_hash == user.password_hash)
             .values(password_hash=replacement, updated_at=now)
         )
         db.commit()
-    return user
+        if result.rowcount:
+            verified = replacement
+    return Credentials(user=user, password_hash=verified)

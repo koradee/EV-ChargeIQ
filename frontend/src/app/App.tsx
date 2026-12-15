@@ -5,6 +5,10 @@ import StationsPage from "@/features/stations/StationsPage"
 import PlannerPage from "@/features/planner/PlannerPage"
 import SessionsPage, { SessionsUnavailable } from "@/features/sessions/SessionsPage"
 import { clearPendingStation } from "@/features/sessions/lib/sessionStation"
+import { AccountsUnavailable } from "@/features/auth/components/AuthUi"
+import AccountPage from "@/features/auth/pages/AccountPage"
+import ForgotPasswordPage from "@/features/auth/pages/ForgotPasswordPage"
+import ResetPasswordPage from "@/features/auth/pages/ResetPasswordPage"
 import AuthProvider from "@/features/auth/AuthProvider"
 import RequireAuth from "@/features/auth/components/RequireAuth"
 import LoginPage from "@/features/auth/pages/LoginPage"
@@ -21,6 +25,13 @@ export function AppRoutes() {
         <Route path="login" element={<LoginPage />} />
         <Route path="register" element={<RegisterPage />} />
         <Route path="verify-email" element={<VerifyEmailPage />} />
+        <Route path="forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="reset-password" element={<ResetPasswordPage />} />
+        <Route path="account" element={
+          <RequireAuth unavailable={<AccountsUnavailable />}>
+            {({ user }) => <AccountPage user={user} />}
+          </RequireAuth>
+        } />
         <Route path="sessions" element={
           <RequireAuth unavailable={<SessionsUnavailable />}>
             {({ user, expireSession }) => <SessionsPage owner={user} onUnauthorized={expireSession} />}
