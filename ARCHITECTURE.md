@@ -212,6 +212,21 @@ session is revoked and you sign in again.
 - **Email** goes through an adapter: `memory` (tests), `dev_outbox` (local
   files) or `resend` (HTTPS, not yet used live).
 
+**Request hardening (Phase 9F).** Every request passes, in order:
+1. request ID;
+2. trusted-proxy resolution (`TRUSTED_PROXIES`);
+3. security headers;
+4. a 16 KiB body limit on `/api`;
+5. `no-store` for private paths;
+6. the router.
+
+All of these are pure ASGI middlewares in `backend/app/core/`. The auth and
+journal gates have two modes: loopback-only development (unchanged) and an
+explicit production mode (`AUTH_PRODUCTION_ENABLED`, HTTPS public Host, fully
+validated configuration), which is off by default. The public station search
+is protected in memory (rate limit, cache, upstream concurrency cap). See
+[PRODUCTION_READINESS.md](PRODUCTION_READINESS.md).
+
 ## Contracts kept in sync by hand
 
 The frontend types mirror the backend schemas. Change both together:

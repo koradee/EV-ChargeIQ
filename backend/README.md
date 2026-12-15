@@ -209,7 +209,7 @@ Run from `backend/`:
 ../.venv/Scripts/python.exe -m alembic upgrade head
 ../.venv/Scripts/python.exe -m alembic current
 ../.venv/Scripts/python.exe -m alembic check
-../.venv/Scripts/python.exe -m uvicorn app.main:app --env-file .env --host 127.0.0.1 --port 8000 --reload
+../.venv/Scripts/python.exe -m uvicorn app.main:app --env-file .env --host 127.0.0.1 --port 8000 --reload --no-proxy-headers
 ```
 
 Alembic loads `backend/.env` without replacing existing process environment values.
@@ -1046,4 +1046,58 @@ Automated tests:
 |---|---|
 | `tests/test_account_unit.py` | No database needed. Adapter and production-separation rules, Resend configuration, the request shape with a mocked transport, sanitized provider failures, timeouts, message contents, and the gates, CSRF and authentication on the new endpoints |
 | `tests/test_account_lifecycle_postgres.py` | Generic forgot-password responses, rate limits, older links replaced, provider failure, reset success and session revocation, single use, expiry, purpose separation, policy, concurrent resets, change password (success, every rejection, the throttle, outstanding reset links invalidated), forced concurrent-change detection, the login race, deletion (only that user; other users and the archive untouched; rejections; throttle; rollback; concurrent deletions; insert-during-delete), and no secrets in logs |
+
+## Production hardening (Phase 9F)
+
+The full findings and the launch checklist are in
+[PRODUCTION_READINESS.md](../PRODUCTION_READINESS.md). In short:
+
+- **Production access policy (off by default).** Auth and journal routes open
+  only with `APP_ENV=production` **and** `AUTH_PRODUCTION_ENABLED=true`.
+  - Configuration must be complete: an HTTPS public origin, the `resend`
+    adapter, a TLS database URL unless local, valid `TRUSTED_PROXIES`, and the
+    secrets. Otherwise requests get 503.
+  - Each request must target the configured Host (403 `host_not_allowed`)
+    over HTTPS (403 `https_required`).
+  - Cookies become `__Host-evciq_session` and `__Host-evciq_device`
+    (`Secure; HttpOnly; SameSite=Strict; Path=/`, no `Domain`).
+  - Development behaviour is unchanged.
+- **Trusted proxies.** `TRUSTED_PROXIES` (empty by default) lists the only
+  peers whose `X-Forwarded-For`/`-Proto` are honoured. The client is the
+  right-most untrusted address. Run Uvicorn with `--no-proxy-headers`, because
+  Uvicorn's own default trusts 127.0.0.1.
+- **Login lockout mitigation.**
+  - Failures are limited per account **and source** (5 per 15 min), so a
+    targeted attacker locks out only themselves.
+  - An account-wide cap (30 per hour) stops distributed guessing. A browser
+    that signed in before carries a signed `evciq_device` cookie and has its
+    own allowance (10 per 15 min).
+  - The device cookie is not a credential: forged or other-account cookies are
+    ignored.
+- **Request limits.** `/api` bodies are capped at 16 KiB (413
+  `request_too_large`), checked before parsing.
+- **Headers.**
+  - Every response gets `nosniff`, `no-referrer`, `DENY` framing, and
+    `CSP default-src 'none'`. Swagger keeps working in development, and is
+    disabled in production along with the OpenAPI schema.
+  - HSTS is sent only on production HTTPS.
+  - `/api/auth` and `/api/sessions` responses are `no-store`.
+- **Station search protection.** Per-client token bucket (burst 10, 30 per
+  min), a 120-second cache of identical searches (`X-Cache` / `Age` headers),
+  and at most 8 concurrent provider calls (503 `station_search_busy` +
+  `Retry-After`). All of it is per process and in memory.
+- **Email retries.** Resend sends get up to 3 attempts for timeouts, 429 and
+  5xx, all with the same `Idempotency-Key`. 4xx errors are not retried, and
+  nothing is ever logged.
+- **Observability.**
+  - Every response carries an `X-Request-ID`.
+  - Unexpected errors return sanitized JSON with that ID; logs record only the
+    exception type and path.
+  - Uvicorn access logs drop query strings.
+  - `GET /health` (liveness) and `GET /health/ready` (database check; answers
+    only `ready` or `unavailable`).
+
+Tests: `tests/test_security_hardening.py` (no database) and
+`tests/test_security_postgres.py` (lockout mitigation, known devices,
+distributed guessing, trusted-proxy keys, and the full production profile).
 

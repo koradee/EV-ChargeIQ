@@ -229,18 +229,21 @@ each folder is for, and where new code belongs.
   Emails go to a local outbox folder, not a real inbox. Password reset,
   password change and account deletion exist (Phase 9E). A Resend email
   adapter is built but has not been used with a live account. Production
-  hardening and deployment (proxy, HTTPS cookies, sending domain) come later
-  (Phase 9F). Production builds show an information page and make no account
-  requests.
+  hardening is implemented and tested (Phase 9F), but nothing is deployed and
+  public authentication stays off by default; see
+  [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) for what still blocks a
+  launch. Production builds show an information page and make no account
+  requests unless built with `VITE_ACCOUNTS_ENABLED=true`.
 - **Station status is not live availability.** It is what the data provider
   reports and may be incomplete or out of date.
 - **Planner estimates are idealised.** They assume constant charging power. Real
   chargers slow down near a full battery, so estimates above about 80% will be
   too short.
 - **Costs are in Indian rupees only.**
-- **Not yet ready for public deployment.** There is no rate limiting or caching
-  on the station search, and nothing is deployed automatically. A production
-  nginx template is in [frontend/deploy/](frontend/deploy/nginx.conf.template).
+- **Not yet deployed.** The station search now has rate limiting and a short
+  cache, and the nginx template in [frontend/deploy/](frontend/deploy/nginx.conf.template)
+  sets a CSP and security headers. Hosting, HTTPS, email and a live
+  verification pass are still required; see [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md).
 
 ## Privacy
 

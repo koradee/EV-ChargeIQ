@@ -218,16 +218,33 @@ call `/api/stations` unchanged.
 A configurable Nginx example is in [deploy/nginx.conf.template](deploy/nginx.conf.template).
 On your deployment host, copy the built assets into `/usr/share/nginx/html`, set
 `BACKEND_UPSTREAM` to the backend origin (for example `http://backend:8000`, without
-a trailing slash), and render the template:
+a trailing slash) and `MAP_ORIGIN` to the map provider origin, and render the template:
 
 ```sh
 export BACKEND_UPSTREAM=http://backend:8000
-envsubst '${BACKEND_UPSTREAM}' < deploy/nginx.conf.template > /etc/nginx/conf.d/default.conf
+export MAP_ORIGIN=https://api.maptiler.com
+envsubst '${BACKEND_UPSTREAM} ${MAP_ORIGIN}' < deploy/nginx.conf.template > /etc/nginx/conf.d/default.conf
 nginx -t
 ```
 
-Only substitute `BACKEND_UPSTREAM`; preserve Nginx variables such as `$uri` and
-`$proxy_host`. Adapt the document root, ports, CA certificate path, and TLS
+Only substitute those two; preserve Nginx variables such as `$uri`, `$host` and
+`$scheme`. Since Phase 9F the template also:
+
+- **Sets a Content-Security-Policy for the app:** `'self'` scripts and styles,
+  with no inline or eval'd code. Map tiles, styles, sprites, glyphs and
+  geocoding are allowed only from `MAP_ORIGIN`. MapLibre's worker loads from a
+  same-origin file.
+- **Adds standard security headers:** `X-Content-Type-Options`,
+  `Referrer-Policy: strict-origin-when-cross-origin` (which keeps MapTiler
+  origin-restricted keys working), `Permissions-Policy`, `X-Frame-Options` and
+  `Cross-Origin-Opener-Policy`.
+- **Sends HSTS on HTTPS only.**
+- **Forwards the public `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`** for
+  the backend's trusted-proxy checks; see `PRODUCTION_READINESS.md`.
+
+The CSP was verified in a real browser against a production build served with
+exactly these headers: maps, tiles, fonts, geocoding, sign-in, the journal and
+account pages all worked, with no CSP violations. Nginx itself was not run. Adapt the document root, ports, CA certificate path, and TLS
 termination to your host. For an HTTPS backend, use a trusted certificate; the
 template enables upstream TLS verification. Keep provider credentials in FastAPI,
 not Nginx or the frontend. The template has not been deployed or validated against
@@ -402,7 +419,10 @@ every browser/device. The existing MapLibre bundle-size warning remains.
 > **Status:** local development only. Sign-in, registration and the private
 > journal work with the Vite development server on `localhost` and a backend
 > that has its development-only APIs enabled. Production builds show an
-> "Accounts aren't available here yet" page and make no account requests.
+> "Accounts aren't available here yet" page and make no account requests,
+> unless they were built with `VITE_ACCOUNTS_ENABLED=true` (Phase 9F). That
+> flag only changes what the UI offers; the backend still decides access, and
+> keeps production authentication off unless `AUTH_PRODUCTION_ENABLED=true`.
 > Public authentication is **not** available. Since Phase 9E there is password
 > recovery, password change and account deletion (see
 > [Account lifecycle](#account-lifecycle-phase-9e)). Real email delivery has not
