@@ -14,6 +14,8 @@ sanitized EmailDeliveryError.
 """
 import os
 import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -29,6 +31,12 @@ OUTBOX_DIR = Path(__file__).resolve().parents[3] / ".dev-outbox"
 RESEND_ENDPOINT = "https://api.resend.com/emails"
 RESEND_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 USER_AGENT = "ev-chargeiq/0.1"  # Resend rejects requests without a User-Agent
+# Bounded retries for temporary failures only. Every attempt reuses the
+# message's Idempotency-Key, so a retry after an unseen success cannot send twice.
+MAX_ATTEMPTS = 3
+RETRY_DELAYS = (0.5, 2.0)  # seconds before attempts 2 and 3
+MAX_RETRY_AFTER = 10.0
+RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
 
 
 @dataclass(frozen=True)
@@ -81,10 +89,12 @@ class DevOutboxEmailSender:
 class ResendEmailSender:
     """Sends through Resend (https://resend.com/docs/api-reference/emails/send-email)."""
 
-    def __init__(self, api_key: str, sender: str, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(self, api_key: str, sender: str, transport: httpx.BaseTransport | None = None,
+                 sleep: Callable[[float], None] = time.sleep) -> None:
         self._api_key = api_key
         self.sender = sender
         self._transport = transport
+        self._sleep = sleep
 
     def __repr__(self) -> str:  # never print the key
         return f"ResendEmailSender(sender={self.sender!r})"
@@ -96,13 +106,24 @@ class ResendEmailSender:
             "Idempotency-Key": message.idempotency_key,
         }
         payload = {"from": self.sender, "to": [message.to], "subject": message.subject, "text": message.text}
-        try:
-            with httpx.Client(timeout=RESEND_TIMEOUT, transport=self._transport, follow_redirects=False) as client:
-                response = client.post(RESEND_ENDPOINT, json=payload, headers=headers)
-        except httpx.HTTPError:
-            raise EmailDeliveryError("The email provider could not be reached.") from None
-        if not 200 <= response.status_code < 300:
-            raise EmailDeliveryError(f"The email provider rejected the message (HTTP {response.status_code}).")
+        with httpx.Client(timeout=RESEND_TIMEOUT, transport=self._transport, follow_redirects=False) as client:
+            for attempt in range(1, MAX_ATTEMPTS + 1):
+                delay = RETRY_DELAYS[min(attempt - 1, len(RETRY_DELAYS) - 1)]
+                try:
+                    response = client.post(RESEND_ENDPOINT, json=payload, headers=headers)
+                except httpx.HTTPError:
+                    failure, retryable = "The email provider could not be reached.", True
+                else:
+                    if 200 <= response.status_code < 300:
+                        return
+                    failure = f"The email provider rejected the message (HTTP {response.status_code})."
+                    retryable = response.status_code in RETRYABLE_STATUSES
+                    retry_after = response.headers.get("retry-after", "")
+                    if response.status_code == 429 and retry_after.isdigit():
+                        delay = min(max(delay, float(retry_after)), MAX_RETRY_AFTER)
+                if not retryable or attempt == MAX_ATTEMPTS:
+                    raise EmailDeliveryError(failure)
+                self._sleep(delay)
 
 
 MEMORY_SENDER = MemoryEmailSender()

@@ -467,7 +467,7 @@ def test_rate_limit_rows_hold_no_raw_identifiers(api):
     login(client, email=EMAIL)
     with engine.connect() as connection:
         rows = connection.execute(text("SELECT bucket, key_hash FROM auth_rate_limits")).all()
-    assert {row.bucket for row in rows} == {"login_ip", "login_account_failures"}
+    assert {row.bucket for row in rows} == {"login_ip", "login_account_ip_failures", "login_account_failures"}
     for row in rows:
         assert len(row.key_hash) == 32
         assert EMAIL.encode() not in bytes(row.key_hash) and b"127.0.0.1" not in bytes(row.key_hash)

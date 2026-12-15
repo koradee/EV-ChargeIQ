@@ -23,7 +23,7 @@ from app.schemas.auth import (
     ForgotPasswordRequest, LoginRequest, PasswordResetResponse, RegisterRequest, ResendVerificationRequest,
     ResetPasswordRequest, UserRead, VerifiedResponse, VerifyEmailRequest,
 )
-from app.services.auth import account, rate_limit, sessions, users, verification
+from app.services.auth import account, device, rate_limit, sessions, users, verification
 from app.services.auth.email import (
     OutgoingEmail, get_email_sender, password_changed_email, password_reset_email, verification_email,
 )
@@ -102,6 +102,18 @@ def set_session_cookie(response: Response, settings: AuthSettings, token: str) -
     )
 
 
+def device_cookie_name(settings: AuthSettings) -> str:
+    return "__Host-evciq_device" if settings.cookie.name.startswith("__Host-") else "evciq_device"
+
+
+def set_device_cookie(response: Response, settings: AuthSettings, value: str) -> None:
+    cookie = settings.cookie
+    response.set_cookie(
+        device_cookie_name(settings), value, max_age=int(device.DEVICE_COOKIE_MAX_AGE.total_seconds()),
+        path=cookie.path, domain=cookie.domain, secure=cookie.secure, httponly=True, samesite=cookie.samesite,
+    )
+
+
 def clear_session_cookie(response: Response, settings: AuthSettings) -> None:
     cookie = settings.cookie
     response.delete_cookie(
@@ -176,12 +188,21 @@ def resend_verification(
 def login(
     data: LoginRequest, request: Request, response: Response, settings: AuthAccess, db: Database,
 ) -> CurrentUserResponse:
-    count(db, settings, rate_limit.LOGIN_IP, client_ip(request))
-    # Reserve a failure slot before verifying, so concurrent guesses cannot
-    # exceed the limit; a successful login refunds it. Keyed on the submitted
-    # address whether or not an account exists.
+    ip = client_ip(request)
+    count(db, settings, rate_limit.LOGIN_IP, ip)
+    # Reserve failure slots before verifying, so concurrent guesses cannot
+    # exceed a limit; a successful login refunds them. Keyed on the submitted
+    # address whether or not an account exists (no existence disclosure).
+    #  - per account and source: a targeted attacker only locks out themselves;
+    #  - account-wide (or per known device): caps distributed guessing, while a
+    #    browser that has signed in to this account before keeps working.
     account_key = data.email.strip().lower()
-    reserved = count(db, settings, rate_limit.LOGIN_ACCOUNT_FAILURES, account_key)
+    known_device = device.verify(settings.rate_limit_secret, account_key, request.cookies.get(device_cookie_name(settings)))
+    reserved = [count(db, settings, rate_limit.LOGIN_ACCOUNT_IP_FAILURES, f"{account_key}\x1f{ip}")]
+    if known_device:
+        reserved.append(count(db, settings, rate_limit.LOGIN_DEVICE_FAILURES, f"{account_key}\x1f{known_device}"))
+    else:
+        reserved.append(count(db, settings, rate_limit.LOGIN_ACCOUNT_FAILURES, account_key))
     try:
         credentials = users.verify_credentials(db, data.email, data.password, utcnow())
     except HashingBusy:
@@ -189,7 +210,8 @@ def login(
     if credentials is None:
         raise api_error(401, "invalid_credentials", "Email or password is incorrect.")
     user = credentials.user
-    rate_limit.refund(db, reserved)
+    for hit in reserved:
+        rate_limit.refund(db, hit)
     if user.email_verified_at is None:
         raise api_error(403, "email_verification_required", "Verify your email address before signing in.")
     # Session fixation: revoke any session the browser presented, then issue
@@ -203,6 +225,8 @@ def login(
     except sessions.StaleCredentials:
         raise api_error(401, "invalid_credentials", "Email or password is incorrect.") from None
     set_session_cookie(response, settings, token)
+    if not known_device:
+        set_device_cookie(response, settings, device.issue(settings.rate_limit_secret, account_key))
     return CurrentUserResponse(user=UserRead.model_validate(user))
 
 

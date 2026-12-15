@@ -129,17 +129,46 @@ def _days(name: str, default: int, maximum: int) -> timedelta:
     return timedelta(days=int(raw))
 
 
+TLS_SSLMODES = {"require", "verify-ca", "verify-full"}
+
+
+def production_auth_enabled() -> bool:
+    """Production authentication needs BOTH settings; neither alone enables it."""
+    return os.environ.get("APP_ENV") == "production" and os.environ.get("AUTH_PRODUCTION_ENABLED") == "true"
+
+
+def validate_production_database() -> None:
+    """Remote production databases must be reached over TLS."""
+    from app.db.session import get_database_url  # local import: app.db imports this module
+
+    url = get_database_url()
+    host = (url.host or "").lower()
+    remote = bool(host) and host not in LOOPBACK_HOSTS and not host.startswith("/")
+    if remote and url.query.get("sslmode") not in TLS_SSLMODES:
+        raise ConfigurationError("Production database connections must use TLS.")
+
+
 def get_auth_settings() -> AuthSettings:
     app_env = os.environ.get("APP_ENV")
-    if app_env != "development":
-        # Phase 9B: authentication is local-development only. A production
-        # cookie profile alone never enables it.
+    if app_env == "development":
+        production = False
+    elif production_auth_enabled():
+        production = True
+    else:
+        # Disabled unless explicitly enabled; a production cookie profile or
+        # email provider alone never enables authentication.
         raise ConfigurationError("Authentication is not enabled in this environment.")
 
     try:
         origin = normalize_origin(os.environ.get("AUTH_APP_ORIGIN", ""))
     except ValueError:
         raise ConfigurationError("Authentication application origin is invalid.") from None
+    if production:
+        if urlsplit(origin).scheme != "https" or urlsplit(origin).hostname in LOOPBACK_HOSTS:
+            raise ConfigurationError("Production authentication requires a public HTTPS origin.")
+        validate_production_database()
+        from app.core.proxy import trusted_proxies
+        trusted_proxies()  # invalid TRUSTED_PROXIES fails closed
 
     idle = _days("AUTH_SESSION_IDLE_DAYS", MAX_IDLE_DAYS, MAX_IDLE_DAYS)
     absolute = _days("AUTH_SESSION_ABSOLUTE_DAYS", MAX_ABSOLUTE_DAYS, MAX_ABSOLUTE_DAYS)

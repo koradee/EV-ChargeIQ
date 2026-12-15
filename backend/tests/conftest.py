@@ -17,6 +17,29 @@ AUTH_ENV = {
 }
 
 
+@pytest.fixture(autouse=True)
+def never_contact_email_provider(monkeypatch):
+    """Safety net: a Resend sender without a mock transport fails the test
+    instead of making a real HTTPS request."""
+    from app.services.auth import email as email_service
+    original = email_service.ResendEmailSender.send
+
+    def guarded(self, message):
+        if self._transport is None:
+            raise AssertionError("Tests must never contact the real email provider.")
+        return original(self, message)
+    monkeypatch.setattr(email_service.ResendEmailSender, "send", guarded)
+
+
+@pytest.fixture(autouse=True)
+def fresh_station_protection():
+    """Station rate limits and cache are per process; isolate every test."""
+    from app.services.station_protection import reset_station_protection
+    reset_station_protection()
+    yield
+    reset_station_protection()
+
+
 @pytest.fixture
 def auth_env(monkeypatch):
     for key, value in AUTH_ENV.items():

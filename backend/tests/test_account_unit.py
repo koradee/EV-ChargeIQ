@@ -89,8 +89,10 @@ def test_new_rate_limits():
 
 # --- Resend adapter (mocked transport; nothing is sent) -----------------------
 
-def resend(handler):
-    return email_service.ResendEmailSender(SECRET_KEY, SENDER, transport=httpx.MockTransport(handler))
+def resend(handler, sleeps=None):
+    # Retry backoff is recorded instead of slept (Phase 9F retries).
+    record = sleeps.append if sleeps is not None else (lambda _: None)
+    return email_service.ResendEmailSender(SECRET_KEY, SENDER, transport=httpx.MockTransport(handler), sleep=record)
 
 
 def test_resend_request_matches_the_documented_api():

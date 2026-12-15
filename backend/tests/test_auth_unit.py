@@ -417,7 +417,11 @@ def test_rate_limit_windows_align():
 
 
 def test_approved_rate_limits():
-    assert (rate_limit.LOGIN_ACCOUNT_FAILURES.max_requests, rate_limit.LOGIN_ACCOUNT_FAILURES.window) == (5, timedelta(minutes=15))
+    # Phase 9F: 5 failures per account *and source*; the account-wide cap is higher and
+    # skipped for known devices (lockout mitigation, see test_login_lockout_postgres.py).
+    assert (rate_limit.LOGIN_ACCOUNT_IP_FAILURES.max_requests, rate_limit.LOGIN_ACCOUNT_IP_FAILURES.window) == (5, timedelta(minutes=15))
+    assert (rate_limit.LOGIN_ACCOUNT_FAILURES.max_requests, rate_limit.LOGIN_ACCOUNT_FAILURES.window) == (30, timedelta(hours=1))
+    assert (rate_limit.LOGIN_DEVICE_FAILURES.max_requests, rate_limit.LOGIN_DEVICE_FAILURES.window) == (10, timedelta(minutes=15))
     assert (rate_limit.LOGIN_IP.max_requests, rate_limit.LOGIN_IP.window) == (20, timedelta(minutes=15))
     assert (rate_limit.REGISTER_IP.max_requests, rate_limit.REGISTER_IP.window) == (5, timedelta(hours=1))
     assert (rate_limit.RESEND_ACCOUNT.max_requests, rate_limit.RESEND_IP.max_requests) == (3, 10)
