@@ -45,7 +45,8 @@ it("requires explicit keyboard search and selection, sends correct coordinates, 
   expect(fetcher.mock.calls[1][0]).toBe("/api/stations?latitude=18.5204&longitude=73.8567&radius_km=10&limit=20")
   expect(screen.getByRole("status")).toHaveTextContent("Pune, Maharashtra, India")
   fireEvent.change(input, { target: { value: "Mumbai" } })
-  expect(screen.queryByRole("radio")).not.toBeInTheDocument()
+  // Place results are cleared (the station filters below also use radio buttons).
+  expect(screen.queryByRole("radio", { name: /Maharashtra/ })).not.toBeInTheDocument()
   expect(screen.getByRole("status")).toHaveTextContent("Pune, Maharashtra, India")
   stations()
   expect(fetcher).toHaveBeenCalledTimes(2)

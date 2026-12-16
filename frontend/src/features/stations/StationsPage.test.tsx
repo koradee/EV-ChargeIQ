@@ -49,7 +49,8 @@ describe("station explorer", () => {
     expect(within(card).getByText("CCS · 50 kW")).toBeVisible()
     expect(within(card).getByText("2")).toBeVisible()
     expect(within(card).getByText("1.25 km")).toBeVisible()
-    expect(within(card).getByText("Operational")).toBeVisible()
+    // Phase 10A: provider status is worded as reported, never as live availability.
+    expect(within(card).getByText("Reported operational")).toBeVisible()
     expect(within(card).getByText(/Fixture data provider/)).toBeVisible()
     fireEvent.click(within(card).getByText("Data license"))
     expect(within(card).getByText("Fixture license")).toBeVisible()

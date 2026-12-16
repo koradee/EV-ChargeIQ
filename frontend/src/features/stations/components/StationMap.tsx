@@ -37,6 +37,15 @@ export default function StationMap({ stations, query, selectedId, onSelect, visi
       map.fitBounds(searchBounds(query, stations), { padding: 55, maxZoom: 14, duration: 0 })
     }
   })
+  // When the marker set changes (new search, filter or sort), keep a still-visible
+  // selection in view; otherwise fit the search area. Filters never reinitialize the map.
+  const frameMap = useEffectEvent((map: Map) => {
+    if (selected && hasMapCoordinates(selected)) {
+      map.easeTo({ center: [nearbyLongitude(selected.longitude, query.longitude), selected.latitude], offset: [0, 70], duration: 0 })
+    } else {
+      map.fitBounds(searchBounds(query, stations), { padding: 55, maxZoom: 14, duration: 0 })
+    }
+  })
   const isMapTiler = (() => {
     try { return new URL(styleUrl).hostname === "api.maptiler.com" } catch { return false }
   })()
@@ -112,7 +121,7 @@ export default function StationMap({ stations, query, selectedId, onSelect, visi
       return { id: station.id, marker, button, click }
     })
     markers.current = entries
-    map.fitBounds(searchBounds(query, stations), { padding: 55, maxZoom: 14, duration: 0 })
+    frameMap(map)
     return () => {
       centerMarker.remove()
       for (const entry of entries) {
