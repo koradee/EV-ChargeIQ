@@ -82,7 +82,8 @@ frontend/src/
 │   └── AuthJourney.test.tsx             sign-in, expiry, sign-out and handoff journeys
 ├── features/                one folder per product area
 │   ├── home/                landing page
-│   ├── stations/            station search, place search, map, station cards
+│   ├── stations/            station search, place search, map, station cards,
+│                            client-side filters and sorting (lib/stationFilters, lib/stationSorting)
 │   ├── planner/             charging cost and time estimator (runs in the browser)
 │   ├── sessions/            private charging journal (local development only)
 │   └── auth/                AuthProvider/useAuth, RequireAuth, account menu, login,
@@ -167,6 +168,18 @@ or enter coordinates under Advanced Search. `useStationSearch` calls
 `GET /api/stations`. The backend queries Open Charge Map, normalises the
 response into a `Station` list, and the frontend validates it again before
 showing cards and map markers. The map code (MapLibre) loads only when needed.
+
+**Filtering and sorting stations (Phase 10A).** Filters and sorting run in the
+browser on the stations the search already returned:
+
+- The filter and sort logic is pure functions:
+  `stations/lib/stationFilters.ts` and `stations/lib/stationSorting.ts`.
+- `StationsPage` keeps only the filter and sort choices in state. The visible
+  list is derived from the last response with `useMemo`, so changing a filter
+  never sends another request.
+- The list and the map receive the same filtered, sorted array, so marker
+  numbers match the cards.
+- A selected station that a filter hides is deselected, and its popup closes.
 
 **Charging estimate.** Everything happens in the browser
 (`planner/lib/chargingCalculations.ts`). There are no network calls.

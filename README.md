@@ -15,9 +15,17 @@ Built with React, TypeScript, FastAPI and PostgreSQL.
 - See up to 20 stations within a radius of up to 100 km, as a list and on an
   interactive map. **Show on map** on a card highlights its marker, and selecting
   a marker highlights its card.
-- Each station shows its address, operator, connector types and power, number of
-  charging points, distance, and the provider's reported status.
-- On mobile, switch between List and Map views.
+- Each station shows its address, operator, connector types and power, the
+  highest reported power, number of charging points, distance, and the
+  provider's reported status ("Reported operational", "Status unknown" or
+  "Reported non-operational"; never live availability).
+- Filter the returned stations by connector type (CCS2, Type 2, CHAdeMO and
+  whatever else the results contain), reported charging power and reported
+  status. Sort them nearest first, by highest reported power, or by name.
+  Filters and sorting work on the results you already have, so they send no
+  extra requests, and the map always shows the same stations as the list.
+- On mobile, switch between List and Map views; filters fold into a "Filters"
+  button that shows how many are active.
 
 ### Charging planner
 - Enter battery size, current and target charge, charger power, electricity

@@ -50,8 +50,91 @@ contract, CORS, or authentication changes are needed for the same-origin proxy.
 - Cards display supplied names, addresses, operators, connectors/power, point
   counts, distance, provider status, source, and expandable license text. Missing
   details are labeled as not provided. No stations are invented as a fallback.
+  Since Phase 10A cards also show the highest reported power and a number that
+  matches the station's map marker (see [Filtering and sorting](#filtering-and-sorting-stations-phase-10a)).
 - Provider-reported status does not establish real-time charger availability.
   There is no live occupancy, guaranteed pricing, or waiting-time estimate.
+
+### Filtering and sorting stations (Phase 10A)
+
+After a search, a **Filters** panel narrows and orders the stations that were
+returned. Everything runs in the browser on the last response
+(`features/stations/lib/stationFilters.ts`, `features/stations/lib/stationSorting.ts`).
+No filter, sort or reset change sends another request; a live check confirmed
+one `/api/stations` request per search.
+
+**Connector type** (multi-select, OR):
+- The options come from the returned stations, with a count of how many
+  stations have each type. Nothing is hard-coded, so CCS1 or Bharat DC-001
+  appear only when a result actually has them.
+- Open Charge Map titles are grouped into familiar names: "CCS (Type 2)" →
+  CCS2, "Type 2 (Socket Only/Tethered)" → Type 2, and similarly for CCS1,
+  CHAdeMO, Bharat AC/DC-001, GB/T, Type 1 (J1772) and IEC 60309. Anything else
+  keeps the provider's wording (trimmed), for example "Type M".
+- Missing titles, the literal "Unknown", and stations without any connector
+  list fall under **Type not reported**.
+- Selecting several types shows stations with **any** of them. Selecting none
+  means all types.
+- A selected type that a new search lacks stays listed with a count of 0, so
+  it can be cleared. Filters carry over between searches.
+
+**Reported charging power** (one choice): Any power, Up to 22 kW, Above 22 kW,
+50 kW and above, 100 kW and above.
+- The value used is the provider-reported maximum of each connection, not a
+  guaranteed charging speed.
+- Only values above 0 count. Missing, zero or malformed values are unknown:
+  they never match a power range and are never treated as 0 kW. Cards still
+  show any provider value as reported.
+
+**Type and power are matched on the same connection.** A station with CCS2 at
+60 kW and Type 2 at 7.4 kW does **not** match "Type 2 + 50 kW and above".
+
+**Provider-reported status** (one choice), from Open Charge Map's wording:
+
+| Wording | Shown as |
+|---|---|
+| Operational | Reported operational |
+| Partly Operational | Reported partly operational (included in the operational filter) |
+| Not Operational, Temporarily Unavailable, Planned, Removed | Reported non-operational |
+| No status, or "Unknown" | Status unknown |
+
+Status is never shown as real-time availability: even an automated "Currently
+Available" status is shown only as reported operational.
+
+**Sort** (deterministic, never mutates the response):
+- **Nearest first** (default).
+- **Highest reported power:** while a connector or power filter is active,
+  only matching connections count.
+- **Name (A–Z):** case- and accent-insensitive, numbers in natural order.
+
+Unknown values always sort last, and ties go to the nearer station, then the
+provider's original order.
+
+**The list and the map show the same stations.** Hidden stations lose their
+markers. Marker numbers follow the list order, and each card shows its
+marker's number. A selected station that a filter hides is deselected, its
+popup closes, and it stays unselected when the filter is removed. The map is
+never re-created; it re-frames on the remaining stations or keeps a still-visible
+selection centred.
+
+**The summary** reads, for example, "8 of 20 returned stations match your
+filters". When the provider returned its limit (20), it also says more
+stations may exist within the radius and that filters apply only to these
+results. With no matches, the list explains that filters only narrow the
+returned stations and offers **Clear all filters**.
+
+**Layout and accessibility:**
+- Below 1024 px the filter groups sit behind a **Filters** button, which shows
+  the active count ("Filters, 2 active").
+- Sorting and **Clear all filters** stay visible, and every control is at
+  least 44 px tall.
+- Connector options are toggle buttons (`aria-pressed`). Power and status are
+  native radio groups (arrow keys work), and sorting is a native `<select>`.
+
+Tests: `lib/stationFilters.test.ts` and `lib/stationSorting.test.ts` (matching
+rules, unknown values, ordering) and `StationsPage.filters.test.tsx` (UI,
+counts, the map in sync, selection clearing, keyboard, mobile toggle, no extra
+requests, the journal handoff, and quick successive clicks).
 
 ### Place search configuration and limits
 
